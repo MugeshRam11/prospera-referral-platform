@@ -13,7 +13,10 @@ import { propertyRouter } from '../modules/properties/property.routes';
 import { commissionRulesRouter } from '../modules/commissions/commission-rules.routes';
 import { legalRouter } from '../modules/legal/legal.routes';
 
+import { quotationRouter } from '../modules/referrals/quotation.routes';
+
 const router = Router();
+router.use('/quotations', quotationRouter);
 
 // Health routes
 router.use('/', healthRouter);
@@ -51,4 +54,3 @@ router.use('/legal', legalRouter);
 router.use('/documents', documentRouter);
 
 export const apiRouter: Router = router;
-

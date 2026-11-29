@@ -54,6 +54,7 @@ describe('Referral Management Module (Unit Tests with In-Memory Repository)', ()
 
     // Also mirror into referralRepo user lookup
     referralRepo.seedUser({
+      operationalAssignee:role === Role.AGENT,
       id: user.id,
       email: user.email,
       fullName: user.fullName,

@@ -6,6 +6,14 @@ import { ReferralService } from './referral.service';
 import { ListReferralsQuery } from './referral.schemas';
 import { ApiResponse } from '../../types';
 
+// Rule snapshots can contain internal eligibility conditions. The estimate endpoint
+// projects the amount and currency appropriate for the requesting referrer.
+function publicLead<T extends {commissionTerms?: unknown}>(lead:T) {
+  const {commissionTerms, ...fields}=lead;
+  void commissionTerms;
+  return fields;
+}
+
 export class ReferralController {
   private service: ReferralService;
 
@@ -79,14 +87,14 @@ export class ReferralController {
   reviewAgencyReferral = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await this.service.reviewAgencyReferral(String(req.params.id), req.body, req.user!);
-      res.json({ success: true, data, timestamp: new Date().toISOString() });
+      res.json({ success: true, data: publicLead(data), timestamp: new Date().toISOString() });
     } catch (err) { next(err); }
   };
 
   assignees = async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await prisma.user.findMany({
-        where: { role: 'AGENT', agentType: 'INDEPENDENT', accountStatus: 'ACTIVE' },
+        where: { role: 'AGENT', operationalAssignee:true, agentType: 'INDEPENDENT', accountStatus: 'ACTIVE' },
         select: { id: true, fullName: true }, orderBy: { fullName: 'asc' },
       });
       res.json({ success: true, data, timestamp: new Date().toISOString() });
@@ -98,7 +106,7 @@ export class ReferralController {
       const result = await this.service.createReferral(req.body, req.user!);
       res.status(201).json({
         success: true,
-        data: result,
+        data: publicLead(result),
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
@@ -114,7 +122,7 @@ export class ReferralController {
       );
       res.status(200).json({
         success: true,
-        data: result,
+        data: {...result,items: result.items.map(publicLead)},
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
@@ -130,7 +138,7 @@ export class ReferralController {
       );
       res.status(200).json({
         success: true,
-        data: result,
+        data: {...result,items: result.items.map(publicLead)},
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
@@ -144,7 +152,7 @@ export class ReferralController {
       const result = await this.service.getReferralById(id, req.user!);
       res.status(200).json({
         success: true,
-        data: result,
+        data: publicLead(result),
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
@@ -158,7 +166,7 @@ export class ReferralController {
       const result = await this.service.updateReferral(id, req.body, req.user!);
       res.status(200).json({
         success: true,
-        data: result,
+        data: publicLead(result),
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
@@ -172,7 +180,7 @@ export class ReferralController {
       const result = await this.service.transitionStatus(id, req.body, req.user!);
       res.status(200).json({
         success: true,
-        data: result,
+        data: publicLead(result),
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
@@ -186,7 +194,7 @@ export class ReferralController {
       const result = await this.service.assignReferral(id, req.body, req.user!);
       res.status(200).json({
         success: true,
-        data: result,
+        data: publicLead(result),
         timestamp: new Date().toISOString(),
       });
     } catch (error) {

@@ -98,6 +98,7 @@ export default function AdminUsersPage() {
   });
 
   const [editForm, setEditForm] = useState({
+    operationalAssignee:false,
     userId: '',
     fullName: '',
     phone: '',
@@ -196,6 +197,7 @@ export default function AdminUsersPage() {
 
   const openEditModal = (u: AdminUserItem) => {
     setEditForm({
+      operationalAssignee:!!u.operationalAssignee,
       userId: u.id,
       fullName: u.fullName,
       phone: u.phone || '',
@@ -220,6 +222,7 @@ export default function AdminUsersPage() {
         brn: editForm.brn || null,
         role: editForm.role,
         agentType: editForm.agentType,
+        operationalAssignee:editForm.operationalAssignee,
       });
       setIsEditModalOpen(false);
       setSuccessNotice(`User profile updated successfully.`);
@@ -1061,6 +1064,7 @@ export default function AdminUsersPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Company Name</label>
+                  {editForm.role==='AGENT' && editForm.agentType==='INDEPENDENT' && <label className="block my-2"><input type="checkbox" checked={editForm.operationalAssignee} onChange={e=>setEditForm({...editForm,operationalAssignee:e.target.checked})}/> Eligible for operational assignments</label>}
                   <input
                     type="text"
                     value={editForm.companyName}
@@ -1163,4 +1167,3 @@ export default function AdminUsersPage() {
     </div>
   );
 }
-

@@ -828,6 +828,7 @@ export class AdminService {
           nationality: true,
           role: true,
           agentType: true,
+          operationalAssignee:true,
           accountStatus: true,
           companyName: true,
           createdAt: true,
@@ -900,6 +901,7 @@ export class AdminService {
         nationality: u.nationality,
         role: u.role,
         agentType: u.agentType,
+        operationalAssignee:u.operationalAssignee,
         accountStatus: u.accountStatus,
         companyName: u.companyName,
         createdAt: u.createdAt,
@@ -1280,6 +1282,7 @@ export class AdminService {
     }
 
     const updateData: Prisma.UserUpdateInput = {};
+    if(input.operationalAssignee!==undefined || input.role || input.agentType) updateData.operationalAssignee=(input.operationalAssignee ?? user.operationalAssignee) && (input.role ?? user.role)==='AGENT' && (input.agentType ?? user.agentType)==='INDEPENDENT';
     if (input.fullName !== undefined) updateData.fullName = input.fullName;
     if (input.phone !== undefined) updateData.phone = input.phone;
     if (input.whatsapp !== undefined) updateData.whatsapp = input.whatsapp;

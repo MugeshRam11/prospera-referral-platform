@@ -272,7 +272,7 @@ export interface LeadItem {
   clientName: string;
   clientEmail?: string | null;
   clientPhone: string;
-  expectedDealValue: number | string;
+  expectedDealValue: number | string | null;
   actualDealValue?: number | string | null;
   currency: string;
   customPartnerCommissionBps?: number | null;
@@ -518,6 +518,7 @@ export interface PaginationMeta {
 }
 
 export interface AdminUserItem {
+  operationalAssignee?:boolean;
   id: string;
   fullName: string;
   email: string;

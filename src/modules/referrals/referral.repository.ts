@@ -79,7 +79,7 @@ export interface CreateLeadRecordInput {
   clientName: string;
   clientEmail?: string | null;
   clientPhone: string;
-  expectedDealValue: number | Prisma.Decimal;
+  expectedDealValue: number | Prisma.Decimal | null;
   currency?: string;
   notes?: string | null;
   status?: LeadStatus;
@@ -285,7 +285,7 @@ export class PrismaReferralRepository implements IReferralRepository {
           clientName: data.clientName,
           clientEmail: data.clientEmail ?? null,
           clientPhone: data.clientPhone,
-          expectedDealValue: new Prisma.Decimal(data.expectedDealValue.toString()),
+          expectedDealValue: data.expectedDealValue == null ? null : new Prisma.Decimal(data.expectedDealValue.toString()),
           currency: data.currency ?? 'AED',
           notes: data.notes ?? null,
           status: initialStatus,
@@ -555,7 +555,6 @@ export class PrismaReferralRepository implements IReferralRepository {
       include: {
         category: true,
         packages: { where: { isActive: true }, orderBy: { displayOrder: 'asc' } },
-        commissionRules: { where: { isActive: true } },
       },
       orderBy: { name: 'asc' },
     });
@@ -631,6 +630,7 @@ export class InMemoryReferralRepository implements IReferralRepository {
   ): User {
     const id = data.id ?? crypto.randomUUID();
     const user: User = {
+      operationalAssignee:data.operationalAssignee ?? false,
       id,
       email: data.email ?? `user-${id.substring(0, 6)}@test.com`,
       passwordHash: data.passwordHash ?? 'hash',
@@ -704,7 +704,7 @@ export class InMemoryReferralRepository implements IReferralRepository {
       clientName: data.clientName,
       clientEmail: data.clientEmail ?? null,
       clientPhone: data.clientPhone,
-      expectedDealValue: new Prisma.Decimal(data.expectedDealValue.toString()),
+      expectedDealValue: data.expectedDealValue == null ? null : new Prisma.Decimal(data.expectedDealValue.toString()),
       actualDealValue: null,
       currency: data.currency ?? 'AED',
       customPartnerCommissionBps: null,
@@ -723,6 +723,7 @@ export class InMemoryReferralRepository implements IReferralRepository {
       crmSyncStatus: null,
       crmLastSyncedAt: null,
       crmStage: null,
+      commissionTerms: null,
       commissionRuleId: null,
       commissionRuleVersion: null,
       revision: 0,
@@ -853,7 +854,7 @@ export class InMemoryReferralRepository implements IReferralRepository {
       ...(data.clientEmail !== undefined && { clientEmail: data.clientEmail }),
       ...(data.clientPhone !== undefined && { clientPhone: data.clientPhone }),
       ...(data.expectedDealValue !== undefined && {
-        expectedDealValue: new Prisma.Decimal(data.expectedDealValue.toString()),
+        expectedDealValue: data.expectedDealValue == null ? null : new Prisma.Decimal(data.expectedDealValue.toString()),
       }),
       ...(data.actualDealValue !== undefined && {
         actualDealValue:

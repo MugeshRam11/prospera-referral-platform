@@ -1,142 +1,179 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router } from 'express';
 import { Prisma, Role } from '@prisma/client';
 import { z } from 'zod';
-import { authenticate, authorize, validateBody } from '../../middleware';
+import { authenticate, authorize } from '../../middleware';
 import { prisma } from '../../lib/prisma';
+import { AppError } from '../auth/auth.service';
 
 const router = Router();
-
-const commissionRuleSchema = z.object({
-  serviceId: z.string().uuid().optional().nullable(),
-  propertyListingId: z.string().uuid().optional().nullable(),
+const money = z
+  .union([z.string(), z.number()])
+  .transform(String)
+  .pipe(z.string().regex(/^\d{1,10}(\.\d{1,2})?$/));
+const scope = z.string().uuid().nullable().default(null);
+const fields = z.object({
   ruleName: z.string().trim().min(2).max(255),
   ruleType: z.enum(['PERCENTAGE', 'FIXED']).default('PERCENTAGE'),
-  minDealValue: z.coerce.number().nonnegative().default(0),
-  maxDealValue: z.coerce.number().positive().optional().nullable(),
-  partnerCommissionBps: z.coerce.number().int().min(0).max(5000).default(0),
-  agentCommissionBps: z.coerce.number().int().min(0).max(5000).default(0),
-  fixedPartnerAmount: z.coerce.number().nonnegative().optional().nullable(),
-  fixedAgentAmount: z.coerce.number().nonnegative().optional().nullable(),
-  eligibilityConditions: z.string().max(1500).optional().nullable(),
+  serviceId: scope,
+  packageId: scope,
+  propertyListingId: scope,
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .default('AED'),
+  minDealValue: money.default('0'),
+  maxDealValue: money.nullable().default(null),
+  partnerCommissionBps: z.number().int().min(0).max(10000).default(0),
+  agentCommissionBps: z.number().int().min(0).max(10000).default(0),
+  fixedPartnerAmount: money.nullable().default(null),
+  fixedAgentAmount: money.nullable().default(null),
+  validFrom: z.iso.date(),
+  validUntil: z.iso.date().nullable().default(null),
   requiresApproval: z.boolean().default(true),
-  validFrom: z.string().min(4),
-  validUntil: z.string().optional().nullable(),
   isActive: z.boolean().default(true),
+  eligibilityConditions: z.string().max(1500).nullable().default(null),
+});
+router.use(authenticate, authorize([Role.ADMIN]));
+router.get('/', async (_req, res) => {
+  res.json({
+    success: true,
+    data: await prisma.commissionRule.findMany({
+      orderBy: { updatedAt: 'desc' },
+    }),
+  });
+});
+router.get('/history', async (_req, res) => {
+  res.json({
+    success: true,
+    data: await prisma.auditLog.findMany({
+      where: { entityType: 'COMMISSION_RULE' },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    }),
+  });
+});
+router.get('/scopes', async (_req, res) => {
+  const [services, packages, properties] = await Promise.all([
+    prisma.service.findMany({ select: { id: true, name: true } }),
+    prisma.servicePackage.findMany({
+      select: { id: true, name: true, serviceId: true },
+    }),
+    prisma.propertyListing.findMany({ select: { id: true, title: true } }),
+  ]);
+  res.json({ success: true, data: { services, packages, properties } });
 });
 
-router.use(authenticate);
-router.use(authorize([Role.ADMIN]));
-
-router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    const rules = await prisma.commissionRule.findMany({
-      include: { service: { select: { id: true, name: true, slug: true } } },
-      orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
-    });
-    res.json({ success: true, data: rules });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post('/', validateBody(commissionRuleSchema), async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const d = req.body;
-    const rule = await prisma.commissionRule.create({
-      data: {
-        serviceId: d.serviceId ?? null,
-        propertyListingId: d.propertyListingId ?? null,
-        ruleName: d.ruleName,
-        ruleType: d.ruleType,
-        minDealValue: new Prisma.Decimal(d.minDealValue.toString()),
-        maxDealValue: d.maxDealValue != null ? new Prisma.Decimal(d.maxDealValue.toString()) : null,
-        partnerCommissionBps: d.partnerCommissionBps,
-        agentCommissionBps: d.agentCommissionBps,
-        fixedPartnerAmount: d.fixedPartnerAmount != null ? new Prisma.Decimal(d.fixedPartnerAmount.toString()) : null,
-        fixedAgentAmount: d.fixedAgentAmount != null ? new Prisma.Decimal(d.fixedAgentAmount.toString()) : null,
-        eligibilityConditions: d.eligibilityConditions ?? null,
-        requiresApproval: d.requiresApproval,
-        version: 1,
-        validFrom: new Date(d.validFrom),
-        validUntil: d.validUntil ? new Date(d.validUntil) : null,
-        isActive: d.isActive,
-        updatedById: req.user!.id,
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        actorUserId: req.user!.id,
-        entityType: 'COMMISSION_RULE',
-        entityId: rule.id,
-        action: 'COMMISSION_RULE_CREATED',
-        newValues: { ruleName: rule.ruleName, version: 1, ruleType: rule.ruleType },
-      },
-    });
-
-    res.status(201).json({ success: true, data: rule });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.patch('/:id', validateBody(commissionRuleSchema.partial()), async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const id = String(req.params.id);
-    const existing = await prisma.commissionRule.findUnique({ where: { id } });
-    if (!existing) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Commission rule not found' } });
-      return;
+async function save(
+  id: string | undefined,
+  body: Record<string, unknown>,
+  actor: string
+) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`LOCK TABLE commission_rules IN SHARE ROW EXCLUSIVE MODE`;
+    const before = id
+      ? await tx.commissionRule.findUnique({ where: { id } })
+      : null;
+    if (id && !before) throw new AppError(404, 'Rule not found');
+    if (before && body.version !== undefined && before.version !== body.version)
+      throw new AppError(409, 'Rule changed. Refresh before editing.');
+    const prior = before
+      ? {
+          ...JSON.parse(JSON.stringify(before)),
+          validFrom: before.validFrom.toISOString().slice(0, 10),
+          validUntil: before.validUntil?.toISOString().slice(0, 10) ?? null,
+        }
+      : {};
+    const parsed = fields.safeParse({ ...prior, ...body });
+    if (!parsed.success)
+      throw new AppError(400, parsed.error.issues[0].message);
+    const d = parsed.data;
+    if (d.validUntil && d.validUntil < d.validFrom)
+      throw new AppError(400, 'End date precedes start date');
+    if (d.maxDealValue && new Prisma.Decimal(d.maxDealValue).lt(d.minDealValue))
+      throw new AppError(400, 'Maximum value is below minimum');
+    if (
+      d.ruleType === 'FIXED' &&
+      (d.fixedPartnerAmount === null || d.fixedAgentAmount === null)
+    )
+      throw new AppError(400, 'Enter both fixed amounts');
+    if (d.packageId) {
+      const pkg = await tx.servicePackage.findUnique({
+        where: { id: d.packageId },
+      });
+      if (!pkg || (d.serviceId && d.serviceId !== pkg.serviceId))
+        throw new AppError(
+          400,
+          'Package does not belong to the selected service'
+        );
+      d.serviceId = pkg.serviceId;
     }
-
-    const d = req.body;
-    const updated = await prisma.commissionRule.update({
-      where: { id },
+    if (d.propertyListingId && (d.packageId || d.serviceId))
+      throw new AppError(400, 'Choose one property scope');
+    const validFrom = new Date(d.validFrom),
+      validUntil = d.validUntil ? new Date(d.validUntil) : null;
+    if (
+      d.isActive &&
+      (await tx.commissionRule.findFirst({
+        where: {
+          ...(id && { id: { not: id } }),
+          isActive: true,
+          currency: d.currency,
+          serviceId: d.serviceId,
+          packageId: d.packageId,
+          propertyListingId: d.propertyListingId,
+          ...(validUntil && { validFrom: { lte: validUntil } }),
+          ...(d.maxDealValue && { minDealValue: { lte: d.maxDealValue } }),
+          AND: [
+            { OR: [{ validUntil: null }, { validUntil: { gte: validFrom } }] },
+            {
+              OR: [
+                { maxDealValue: null },
+                { maxDealValue: { gte: d.minDealValue } },
+              ],
+            },
+          ],
+        },
+      }))
+    )
+      throw new AppError(
+        409,
+        'An active rule overlaps this scope, date and deal-value range'
+      );
+    const data = {
+      ...d,
+      validFrom,
+      validUntil,
+      version: (before?.version ?? 0) + 1,
+      updatedById: actor,
+    };
+    const after = id
+      ? await tx.commissionRule.update({ where: { id }, data })
+      : await tx.commissionRule.create({ data });
+    await tx.auditLog.create({
       data: {
-        ...(d.ruleName !== undefined && { ruleName: d.ruleName }),
-        ...(d.ruleType !== undefined && { ruleType: d.ruleType }),
-        ...(d.partnerCommissionBps !== undefined && { partnerCommissionBps: d.partnerCommissionBps }),
-        ...(d.agentCommissionBps !== undefined && { agentCommissionBps: d.agentCommissionBps }),
-        ...(d.fixedPartnerAmount !== undefined && {
-          fixedPartnerAmount: d.fixedPartnerAmount != null ? new Prisma.Decimal(d.fixedPartnerAmount.toString()) : null,
-        }),
-        ...(d.fixedAgentAmount !== undefined && {
-          fixedAgentAmount: d.fixedAgentAmount != null ? new Prisma.Decimal(d.fixedAgentAmount.toString()) : null,
-        }),
-        ...(d.eligibilityConditions !== undefined && { eligibilityConditions: d.eligibilityConditions }),
-        ...(d.requiresApproval !== undefined && { requiresApproval: d.requiresApproval }),
-        ...(d.isActive !== undefined && { isActive: d.isActive }),
-        ...(d.validUntil !== undefined && { validUntil: d.validUntil ? new Date(d.validUntil) : null }),
-        version: { increment: 1 },
-        updatedById: req.user!.id,
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        actorUserId: req.user!.id,
+        actorUserId: actor,
         entityType: 'COMMISSION_RULE',
-        entityId: id,
-        action: 'COMMISSION_RULE_UPDATED',
-        oldValues: {
-          version: existing.version,
-          partnerCommissionBps: existing.partnerCommissionBps,
-          agentCommissionBps: existing.agentCommissionBps,
-          isActive: existing.isActive,
-        },
-        newValues: {
-          version: updated.version,
-          partnerCommissionBps: updated.partnerCommissionBps,
-          agentCommissionBps: updated.agentCommissionBps,
-          isActive: updated.isActive,
-        },
+        entityId: after.id,
+        action: id ? 'COMMISSION_RULE_UPDATED' : 'COMMISSION_RULE_CREATED',
+        ...(before && { oldValues: JSON.parse(JSON.stringify(before)) }),
+        newValues: JSON.parse(JSON.stringify(after)),
       },
     });
-
-    res.json({ success: true, data: updated });
-  } catch (err) {
-    next(err);
-  }
-});
-
+    return after;
+  });
+}
+router.post('/', async (req, res) =>
+  res
+    .status(201)
+    .json({
+      success: true,
+      data: await save(undefined, req.body, req.user!.id),
+    })
+);
+router.patch('/:id', async (req, res) =>
+  res.json({
+    success: true,
+    data: await save(String(req.params.id), req.body, req.user!.id),
+  })
+);
 export const commissionRulesRouter: Router = router;

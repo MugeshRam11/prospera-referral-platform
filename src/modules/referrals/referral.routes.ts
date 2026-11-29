@@ -18,12 +18,24 @@ import {
   listReferralsQuerySchema,
 } from './referral.schemas';
 
+import { prisma } from '../../lib/prisma';
+import { ReferralService } from './referral.service';
+
 const router = Router();
 const controller = new ReferralController();
 
 router.param('id', (_req, _res, next, id) => {
   const parsed = referralIdParamSchema.safeParse({ id });
   next(parsed.success ? undefined : parsed.error);
+});
+router.get('/:id/crm-progress', authenticate, async(req,res)=>{
+  const id=String(req.params.id);
+  await new ReferralService().getReferralById(id,req.user!);
+  const events=await prisma.crmSyncEvent.findMany({where:{leadId:id,direction:'INBOUND',eventType:'CRM_STAGE_UPDATE'},orderBy:{createdAt:'desc'},take:100,select:{createdAt:true,payload:true}});
+  res.json({success:true,data:events.map(event=>{
+    const payload=event.payload as {stage?:string;notes?:string[]}|null;
+    return {at:event.createdAt,stage:payload?.stage,notes:payload?.notes ?? []};
+  })});
 });
 router.get('/:id/follow-ups', authenticate, authorize([Role.COORDINATOR, Role.ADMIN, Role.AGENT]), controller.followUps);
 router.post('/:id/follow-ups', authenticate, authorize([Role.COORDINATOR, Role.ADMIN, Role.AGENT]),

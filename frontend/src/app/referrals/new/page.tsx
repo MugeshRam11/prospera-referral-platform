@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, CheckCircle2, FileText } from 'lucide-react';
 import { ApiClient } from '@/lib/api';
-import { demoProperties, presentation, workflowLabel } from '@/lib/catalogue';
+import { workflowLabel } from '@/lib/catalogue';
 import { Button } from '@/components/ui/button';
 import { DashboardSkeleton, ErrorState } from '@/components/ui/Skeleton';
 import type { LeadItem, ServiceFormType, ServiceItem, UserSummary } from '@/types';
@@ -39,7 +39,9 @@ export default function ReferralWizard() {
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [packageSelection, setPackageSelection] = useState('');
-  const [propertyId, setPropertyId] = useState('');
+  const [listingId,setListingId]=useState('');
+  const [listings,setListings]=useState<{id:string;title:string}[]>([]);
+  const listingTitle=listings.find(p=>p.id===listingId)?.title;
   const [draft, setDraft] = useState<LeadItem>();
   const [confirmed, setConfirmed] = useState<LeadItem>();
   const [form, setForm] = useState(initialBase);
@@ -55,10 +57,11 @@ export default function ReferralWizard() {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
-    Promise.all([ApiClient.getMe(), ApiClient.getServices(), ApiClient.getReferrals()])
-      .then(([u, list, rows]) => {
+    Promise.all([ApiClient.getMe(), ApiClient.getServices(), ApiClient.getReferrals(), ApiClient.request<{id:string;title:string}[]>('/properties/published')])
+      .then(([u, list, rows, published]) => {
         if (!active) return;
         setServices(list);
+        setListings(published);
         setLeads(rows);
         if (params.has('draft')) {
           const row = rows.find((l) => l.id === params.get('draft'));
@@ -71,14 +74,14 @@ export default function ReferralWizard() {
             throw new Error('This referral cannot be edited.');
           }
           setDraft(row);
+          setListingId(row.propertyListingId || '');
           setServiceId(row.serviceId);
           setPackageSelection(row.packageId || '');
-          setPropertyId(row.demoPropertyId || '');
           setForm({
             name: row.clientName,
             phone: row.clientPhone,
             email: row.clientEmail || '',
-            value: String(row.expectedDealValue),
+            value: row.expectedDealValue == null ? '' : String(row.expectedDealValue),
             notes: row.notes || '',
             additionalNotes: row.requirements || '',
           });
@@ -88,11 +91,12 @@ export default function ReferralWizard() {
         } else {
           const selected = list.find((s) => s.id === params.get('service') || s.slug === params.get('service'));
           setServiceId(selected?.id || list[0]?.id || '');
+          if(params.has('listing') && selected && inferFormType(selected)==='REAL_ESTATE'){
+            const id=params.get('listing')!;
+            setListingId(id);
+          }
           if (params.get('package')) {
             setPackageSelection(params.get('package') || '');
-          }
-          if (selected && presentation(selected.slug).category === 'Real estate') {
-            setPropertyId(demoProperties.find((p) => p.id === params.get('property'))?.id || '');
           }
         }
         setUser(u);
@@ -109,7 +113,6 @@ export default function ReferralWizard() {
   const formType = inferFormType(selected);
   const packages = selected?.packages || [];
   const selectedPkg = packages.find((p) => p.id === packageSelection || p.slug === packageSelection);
-  const property = demoProperties.find((p) => p.id === propertyId);
   const setField = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
   const setStruct = (key: string, value: string | number | boolean) =>
     setStructured((prev) => ({ ...prev, [key]: value }));
@@ -124,13 +127,14 @@ export default function ReferralWizard() {
   function buildStructuredPayload(): Record<string, unknown> {
     const clean: Record<string, unknown> = { formType };
     for (const [k, v] of Object.entries(structured)) {
-      if (k !== 'formType' && v !== '' && v !== undefined && v !== null) {
+      if (k !== 'formType' && k !== 'crmConsentNotice' && v !== '' && v !== undefined && v !== null) {
         clean[k] = v;
       }
     }
     if (formType === 'COMPANY_FORMATION' && selectedPkg?.slug && !clean.packageSlug) {
       clean.packageSlug = selectedPkg.slug;
     }
+    if(consent) clean.crmConsentNotice='LEADRAT_CONTACT_V1';
     return clean;
   }
 
@@ -138,7 +142,7 @@ export default function ReferralWizard() {
     if (writing.current || !user || !selected) return;
     setError('');
     setNotice('');
-    if (form.name.trim().length < 2 || form.phone.trim().length < 7 || !(Number(form.value) > 0)) {
+    if (form.name.trim().length < 2 || form.phone.trim().length < 7 || (formType !== 'CORPORATE_ADVISORY' && !(Number(form.value) > 0))) {
       setError('Enter the client name, phone and estimated deal value before saving.');
       return;
     }
@@ -158,7 +162,8 @@ export default function ReferralWizard() {
       const fields = {
         clientName: form.name.trim(),
         clientPhone: form.phone.trim(),
-        expectedDealValue: Number(form.value),
+        expectedDealValue: form.value ? Number(form.value) : undefined,
+        propertyListingId: listingId || undefined,
         requirements: form.additionalNotes.trim() || '',
         notes: form.notes,
         packageId: selectedPkg?.id || undefined,
@@ -180,7 +185,7 @@ export default function ReferralWizard() {
         record = await ApiClient.createReferral({
           ...fields,
           serviceId,
-          demoPropertyId: propertyId || undefined,
+          expectedDealValue: fields.expectedDealValue ?? null,
           clientEmail: form.email.trim() || undefined,
           consent,
           asDraft,
@@ -270,8 +275,8 @@ export default function ReferralWizard() {
                   value={serviceId}
                   onChange={(e) => {
                     setServiceId(e.target.value);
+                    setListingId('');
                     setPackageSelection('');
-                    setPropertyId('');
                     setStructured({});
                   }}
                   required
@@ -310,19 +315,20 @@ export default function ReferralWizard() {
                 </label>
               )}
 
+              {listingId && <p>Property referral · {listingTitle || listingId}</p>}
               {formType === 'REAL_ESTATE' && (
                 <label className="block text-sm font-semibold text-slate-800">
                   Property Reference (optional)
                   <select
                     className={inputCls}
                     disabled={!!draft}
-                    value={propertyId}
-                    onChange={(e) => setPropertyId(e.target.value)}
+                    value={listingId}
+                    onChange={(e) => { setListingId(e.target.value); }}
                   >
                     <option value="">General property enquiry</option>
-                    {demoProperties.map((p) => (
+                    {listings.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.title} · Illustrative Demo Property
+                        {p.title}
                       </option>
                     ))}
                   </select>
@@ -575,11 +581,11 @@ export default function ReferralWizard() {
           {step === 3 && (
             <div className="space-y-4">
               <label className="block text-sm font-semibold text-slate-800">
-                Estimated deal value (AED)
+                Estimated deal value (AED) {formType === 'CORPORATE_ADVISORY' && '· optional, pending quotation'}
                 <input
                   className={inputCls}
                   type="number"
-                  required
+                  required={formType !== 'CORPORATE_ADVISORY'}
                   min="0.01"
                   max="9999999999.99"
                   step=".01"
@@ -606,11 +612,10 @@ export default function ReferralWizard() {
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
                 <h2 className="text-base font-bold text-slate-900">{selected?.name}</h2>
                 {selectedPkg && <p className="text-slate-700">Package: {selectedPkg.name}</p>}
-                {property && <p className="text-slate-700">Property: {property.title} · Illustrative Demo Property</p>}
                 <p className="text-slate-800 font-medium">
                   {form.name} · {form.phone} {form.email && `· ${form.email}`}
                 </p>
-                <p className="text-slate-800 font-semibold">Estimated value: AED {Number(form.value || 0).toLocaleString()}</p>
+                <p className="text-slate-800 font-semibold">Estimated value: {form.value ? 'AED '+Number(form.value).toLocaleString() : 'Pending quotation'}</p>
               </div>
 
               <div className="rounded-xl border border-slate-200 p-4 space-y-1">
@@ -672,7 +677,6 @@ export default function ReferralWizard() {
           <p className="text-lg font-bold text-blue-700">{confirmed.referenceNo}</p>
           <p className="text-sm text-slate-700">
             {confirmed.service?.name}
-            {property && ' · ' + property.title + ' (illustrative)'}
           </p>
           <p className="text-sm text-slate-600">
             {workflowLabel(confirmed)} · Next owner:{' '}

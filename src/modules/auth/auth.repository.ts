@@ -219,6 +219,7 @@ export class InMemoryAuthRepository implements IAuthRepository {
     const id = data.id ?? crypto.randomUUID();
     const now = new Date();
     const user: User = {
+      operationalAssignee:false,
       id,
       email: data.email.toLowerCase(),
       passwordHash: data.passwordHash,

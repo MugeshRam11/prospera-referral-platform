@@ -2,6 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
+.business-workspace { max-width: 75rem; margin-inline:auto; display:grid; gap:1rem; color:#172033; font-size:.92rem; }
+.business-workspace > header,.business-row,.business-workspace footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; }
+.business-workspace h1 {font-size:1.65rem;font-weight:700;letter-spacing:-.03em}
+.business-workspace h2 {font-size:1.12rem;font-weight:650;margin-bottom:.65rem}
+.business-workspace p,.business-workspace small {color:#475569}
+.business-workspace article,.business-workspace form {padding:clamp(1rem,3vw,1.6rem);border:1px solid #dce4ec;border-radius:.9rem;background:white;min-width:0}
+.business-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem;margin-block:1rem}
+.business-workspace label {display:block;font-weight:600;font-size:.85rem}
+.business-workspace :is(input:not([type=checkbox]),select,textarea) {display:block;width:100%;padding:.55rem;border:1px solid #aab9c9;border-radius:.4rem;margin-top:.3rem;background:white}
+.business-workspace button,.business-workspace .action {border-radius:.5rem;background:#14243a;color:white;font-weight:600;padding:.55rem .9rem}
+.business-workspace button:disabled {opacity:.5}
+.business-row {border-top:1px solid #e2e8f0;padding-block:.85rem}
+.business-workspace footer {justify-content:flex-start;margin-top:.75rem}
+.business-workspace [role=alert] {color:#991b1b}
+.business-workspace pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.business-workspace summary {cursor:pointer;padding-block:.4rem}
+
 /* ==========================================================================
    PROSPERA CORPORATE REFERRAL PLATFORM - GLOBAL DESIGN SYSTEM
    Modern Corporate Dashboard: Navy Sidebar, Clean White Workspace, Blue Accents

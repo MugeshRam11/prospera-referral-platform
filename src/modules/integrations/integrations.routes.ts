@@ -1,20 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { Role } from '@prisma/client';
-import { z } from 'zod';
-import { authenticate, authorize, validateBody } from '../../middleware';
+import { ReferralService } from '../referrals/referral.service';
+import { authenticate, authorize } from '../../middleware';
 import { prisma } from '../../lib/prisma';
-import { ALLOWED_CRM_STAGES, leadratAdapter } from './leadrat.adapter';
+import { leadratAdapter } from './leadrat.adapter';
 
 const router = Router();
-
-const inboundWebhookSchema = z.object({
-  eventId: z.string().min(1).max(120),
-  crmLeadId: z.string().max(128).optional(),
-  prosperaReference: z.string().max(32).optional(),
-  crmStage: z.enum(ALLOWED_CRM_STAGES),
-}).refine((d) => Boolean(d.crmLeadId || d.prosperaReference), {
-  message: 'Either crmLeadId or prosperaReference is required',
-});
 
 router.get(
   '/status',
@@ -54,6 +45,7 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = String(req.params.id);
+      await new ReferralService().getReferralById(id, req.user!);
       const event = await leadratAdapter.enqueueAndSyncLead(id, req.user?.id);
       res.json({ success: true, data: event });
     } catch (err) {
@@ -82,22 +74,9 @@ router.post(
   }
 );
 
-router.post(
-  '/leadrat/webhook',
-  validateBody(inboundWebhookSchema),
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const sig = req.header('x-leadrat-signature');
-      if (!leadratAdapter.verifyWebhookSignature(JSON.stringify(req.body), sig)) {
-        res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid webhook signature' } });
-        return;
-      }
-      const event = await leadratAdapter.handleInboundStageUpdate(req.body);
-      res.json({ success: true, data: event });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-export const integrationsRouter: Router = router;
+router.post('/referrals/:id/poll',authenticate,authorize([Role.ADMIN,Role.COORDINATOR]),async(req,res)=>{
+  const id=String(req.params.id);
+  await new ReferralService().getReferralById(id, req.user!);
+  res.json({success:true,data:await leadratAdapter.pollLead(id)});
+});
+export const integrationsRouter:Router=router;

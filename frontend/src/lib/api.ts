@@ -81,7 +81,7 @@ export class ApiClient {
   }
 
   // Core authenticated fetch request handler
-  private static async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  public static async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const token = this.getToken();
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
@@ -625,6 +625,7 @@ export class ApiClient {
   public static async updateAdminUser(
     userId: string,
     data: {
+      operationalAssignee?:boolean;
       fullName?: string;
       phone?: string | null;
       whatsapp?: string | null;
@@ -805,7 +806,7 @@ export class ApiClient {
 
   public static async editReferral(id: string, data: {
     clientName: string; clientPhone: string; clientEmail: string | null; notes: string;
-    expectedDealValue: number; requirements: string;
+    expectedDealValue?: number; requirements: string;
     packageId?: string | null;
     propertyListingId?: string | null;
     structuredData?: Record<string, unknown> | null;
@@ -849,7 +850,7 @@ export class ApiClient {
     clientName: string;
     clientPhone: string;
     clientEmail?: string;
-    expectedDealValue: number;
+    expectedDealValue: number | null;
     currency?: string;
     notes?: string;
     consent?: boolean;

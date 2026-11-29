@@ -123,6 +123,7 @@ describe('Role-Based Authorization & Persona Isolation Test Suite', () => {
 
     // Also seed user in referralRepo for consistent lead attribution
     referralRepo.seedUser({
+      operationalAssignee:role === Role.AGENT,
       id: user.id,
       email: user.email,
       fullName: user.fullName,

@@ -31,7 +31,7 @@ beforeAll(async () => {
   for (const key of Object.keys(roles) as Persona[]) {
     const email = key + run + '@example.invalid';
     const user = await prisma.user.create({ data: {
-      email, passwordHash, fullName: 'Synthetic ' + key, role: roles[key], accountStatus: 'ACTIVE',
+      email, passwordHash, operationalAssignee:key==='agent', fullName: 'Synthetic ' + key, role: roles[key], accountStatus: 'ACTIVE',
       agentType: key === 'member' || key === 'owner' || key === 'outsider' ? 'AGENCY_MEMBER' : 'INDEPENDENT',
     } });
     ids[key] = user.id;

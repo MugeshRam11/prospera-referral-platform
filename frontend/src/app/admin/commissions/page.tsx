@@ -128,6 +128,7 @@ export default function AdminCommissionsPage() {
 
   return (
     <div className="space-y-6">
+      <a className="font-semibold text-blue-700 underline" href="/admin/commission-rules">Manage commission rules</a>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
@@ -289,4 +290,3 @@ export default function AdminCommissionsPage() {
     </div>
   );
 }
-

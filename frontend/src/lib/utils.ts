@@ -6,7 +6,7 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatAED(val: number | string | undefined | null): string {
-  if (val === undefined || val === null || isNaN(Number(val))) return 'AED 0';
+  if (val === undefined || val === null || isNaN(Number(val))) return 'Value pending';
   return new Intl.NumberFormat('en-AE', {
     style: 'currency',
     currency: 'AED',
