@@ -13,13 +13,16 @@ import { propertyRouter } from '../modules/properties/property.routes';
 import { commissionRulesRouter } from '../modules/commissions/commission-rules.routes';
 import { legalRouter } from '../modules/legal/legal.routes';
 
+import { quotationRouter } from '../modules/referrals/quotation.routes';
+
 const router = Router();
+router.use('/quotations', quotationRouter);
 
 if (process.env.CLIENT_BETA === 'true') {
   router.use(['/auth/register', '/auth/verify-otp', '/auth/resend-otp'], (_req, res) => {
     res.status(403).json({ success: false, error: { message: 'Access is by invitation. Use your assigned review account.' } });
   });
-  router.use(['/integrations', '/properties', '/legal/accept'], (req, res, next) => {
+  router.use(['/integrations', '/legal/accept'], (req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
     res.status(403).json({ success: false, error: { message: 'This action is disabled during client beta review.' } });
   });
@@ -61,4 +64,3 @@ router.use('/legal', legalRouter);
 router.use('/documents', documentRouter);
 
 export const apiRouter: Router = router;
-

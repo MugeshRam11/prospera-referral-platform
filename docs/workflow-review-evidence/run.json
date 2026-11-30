@@ -1,0 +1,20 @@
+{
+  "fixture": "a891b7",
+  "quotationReference": "REF-2026-531827",
+  "propertyReference": "REF-2026-211233",
+  "historicalEstimate": {
+    "amount": "2812.5",
+    "currency": "AED",
+    "ruleVersion": 1,
+    "eligibility": "CONDITIONAL"
+  },
+  "quoteVersions": [
+    "INFORMATION_REQUIRED",
+    "PRICING_IN_PROGRESS",
+    "PENDING_APPROVAL",
+    "QUOTED",
+    "REVISED",
+    "PENDING_APPROVAL",
+    "QUOTED"
+  ]
+}

@@ -239,7 +239,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           items: [
             { label: 'My Dashboard', href: '/', icon: LayoutDashboard },
             { label: 'Assigned Pipeline', href: '/referrals', icon: FileText },
-            { label: 'Properties & Services', href: '/services', icon: Building2 },
+            { label: 'Property catalogue', href: '/properties', icon: Building2 },
+            { label: 'Service catalogue', href: '/services', icon: Layers },
           ],
         },
         {

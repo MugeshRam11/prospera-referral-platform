@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { LeadStatus } from '@prisma/client';
 
 export const realEstateStructuredSchema = z.object({
+  crmConsentNotice: z.literal('LEADRAT_CONTACT_V1').optional(),
   formType: z.literal('REAL_ESTATE'),
   transactionStage: z.enum(['OFF_PLAN', 'READY', 'RESALE']).optional(),
   propertyType: z.string().trim().max(100).optional(),
@@ -16,6 +17,7 @@ export const realEstateStructuredSchema = z.object({
 }).strict();
 
 export const goldenVisaStructuredSchema = z.object({
+  crmConsentNotice: z.literal('LEADRAT_CONTACT_V1').optional(),
   formType: z.literal('GOLDEN_VISA'),
   eligibilityRoute: z.string().trim().min(2).max(150).optional(),
   investmentCategory: z.string().trim().max(150).optional(),
@@ -25,6 +27,7 @@ export const goldenVisaStructuredSchema = z.object({
 }).strict();
 
 export const mortgageStructuredSchema = z.object({
+  crmConsentNotice: z.literal('LEADRAT_CONTACT_V1').optional(),
   formType: z.literal('MORTGAGE'),
   propertyValueAed: z.coerce.number().positive().max(9999999999).optional(),
   downPaymentAed: z.coerce.number().nonnegative().max(9999999999).optional(),
@@ -35,6 +38,7 @@ export const mortgageStructuredSchema = z.object({
 }).strict();
 
 export const companyFormationStructuredSchema = z.object({
+  crmConsentNotice: z.literal('LEADRAT_CONTACT_V1').optional(),
   formType: z.literal('COMPANY_FORMATION'),
   structureType: z.enum(['MAINLAND', 'FREE_ZONE', 'OFFSHORE_APPROVED']).optional(),
   preferredFreeZone: z.string().trim().max(150).optional(),
@@ -49,6 +53,7 @@ export const companyFormationStructuredSchema = z.object({
 }).strict();
 
 export const corporateAdvisoryStructuredSchema = z.object({
+  crmConsentNotice: z.literal('LEADRAT_CONTACT_V1').optional(),
   formType: z.literal('CORPORATE_ADVISORY'),
   advisoryCategory: z.string().trim().max(150).optional(),
   jurisdiction: z.string().trim().max(150).optional(),
@@ -91,7 +96,7 @@ export const createReferralSchema = z
       .max(50),
     expectedDealValue: z.coerce
       .number()
-      .positive('Expected deal value must be greater than zero').max(9999999999.99),
+      .positive('Expected deal value must be greater than zero').max(9999999999.99).nullable(),
     currency: z.string().min(3).max(3).default('AED'),
     notes: z.string().max(2000, 'Notes cannot exceed 2000 characters').optional().nullable(),
     partnerId: z.string().uuid({ message: 'Invalid partner ID format' }).optional(),

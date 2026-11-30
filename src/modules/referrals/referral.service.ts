@@ -14,7 +14,7 @@ import {
   AssignReferralInput,
   ListReferralsQuery,
 } from './referral.schemas';
-import { formatStructuredRequirements, getServiceMetadataDefaults } from './service-catalog.config';
+import { formatStructuredRequirements, getServiceMetadataDefaults, inferServiceFormType } from './service-catalog.config';
 import { AuthenticatedUser } from '../../types';
 import { AppError } from '../auth/auth.service';
 import crypto from 'crypto';
@@ -71,6 +71,8 @@ export class ReferralService {
       throw new AppError(404, 'Selected service is invalid or inactive');
     }
 
+    if (input.expectedDealValue == null && (service.formType || inferServiceFormType(service.slug)) !== 'CORPORATE_ADVISORY') throw new AppError(400,'Estimated deal value required for this service');
+    if (input.propertyListingId && (service.formType || inferServiceFormType(service.slug)) !== 'REAL_ESTATE') throw new AppError(400,'Choose a real estate service for this listing');
     if (input.demoPropertyId && !/property|real-estate/i.test(service.slug)) {
       throw new AppError(400, 'Choose a real estate service for this illustrative listing');
     }
@@ -273,6 +275,11 @@ export class ReferralService {
     }
 
     this.assertReadAccess(lead, actor);
+    if (lead.consentAt && input.structuredData !== undefined) {
+      const previous = (lead.structuredData as {crmConsentNotice?:string}|null)?.crmConsentNotice;
+      if (input.structuredData?.crmConsentNotice !== previous) throw new AppError(409,'Submitted CRM consent scope is immutable');
+    }
+    if (lead.consentAt && ((input.packageId !== undefined && input.packageId !== lead.packageId) || (input.propertyListingId !== undefined && input.propertyListingId !== lead.propertyListingId))) throw new AppError(409,'Submitted property and package references are immutable');
     if (lead.agencyReviewStage === 'PENDING_AGENCY_APPROVAL' ||
         (lead.originatingAgencyId && lead.status === 'DRAFT' && lead.partnerId !== actor.id) ||
         (lead.agencyReviewStage === 'AGENCY_APPROVED' && actor.id === lead.partnerId)) {
@@ -304,6 +311,7 @@ export class ReferralService {
       }
       // Handling agents can only update notes
       if (
+        input.packageId !== undefined || input.propertyListingId !== undefined || input.structuredData !== undefined ||
         input.requirements !== undefined ||
         input.actualDealValue !== undefined ||
         input.clientName !== undefined ||
@@ -477,13 +485,12 @@ export class ReferralService {
 
     // WON transition setup
     let wonAt: Date | null = null;
-    let actualDealValue = input.actualDealValue ?? lead.actualDealValue;
+    const actualDealValue = input.actualDealValue ?? lead.actualDealValue;
 
     if (targetStatus === LeadStatus.WON) {
       wonAt = new Date();
       if (!actualDealValue) {
-        // Fall back to expectedDealValue if actual was not explicitly provided
-        actualDealValue = lead.expectedDealValue;
+        throw new AppError(400,'Enter the agreed outcome value before closing the referral');
       }
     }
 
@@ -578,6 +585,7 @@ export class ReferralService {
       if (
         !agent ||
         agent.role !== Role.AGENT ||
+        !agent.operationalAssignee ||
         agent.agentType !== AgentType.INDEPENDENT ||
         agent.accountStatus !== AccountStatus.ACTIVE
       ) {

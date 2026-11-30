@@ -11,7 +11,7 @@ export interface LeadratOutboundDto {
   clientName: string;
   clientPhone: string;
   clientEmail: string | null;
-  expectedDealValue: string;
+  expectedDealValue: string | null;
   currency: string;
   attribution: {
     partnerId: string;
@@ -48,7 +48,14 @@ export class LeadratAdapter {
   }
 
   public isConfigured(): boolean {
-    return Boolean(this.apiUrl && this.apiKey);
+    return (
+      process.env.LEADRAT_DELIVERY_ENABLED === 'true' &&
+      Boolean(
+        this.apiKey &&
+          process.env.LEADRAT_TENANT &&
+          process.env.LEADRAT_SECRET_KEY
+      )
+    );
   }
 
   public mapReferralToCrmDto(lead: {
@@ -56,7 +63,7 @@ export class LeadratAdapter {
     clientName: string;
     clientPhone: string;
     clientEmail?: string | null;
-    expectedDealValue: { toString(): string } | number;
+    expectedDealValue: { toString(): string } | number | null;
     currency: string;
     packageId?: string | null;
     propertyListingId?: string | null;
@@ -67,7 +74,9 @@ export class LeadratAdapter {
     service?: { name?: string | null; slug?: string | null } | null;
   }): LeadratOutboundDto {
     if (!lead.consentAt) {
-      throw new Error('Client consent is required before syncing referral data to CRM.');
+      throw new Error(
+        'Client consent is required before syncing referral data to CRM.'
+      );
     }
 
     return {
@@ -80,7 +89,7 @@ export class LeadratAdapter {
       clientName: lead.clientName,
       clientPhone: lead.clientPhone,
       clientEmail: lead.clientEmail ?? null,
-      expectedDealValue: lead.expectedDealValue.toString(),
+      expectedDealValue: lead.expectedDealValue?.toString() ?? null,
       currency: lead.currency || 'AED',
       attribution: {
         partnerId: lead.partnerId,
@@ -90,9 +99,15 @@ export class LeadratAdapter {
     };
   }
 
-  public verifyWebhookSignature(rawBody: string, signatureHeader?: string): boolean {
+  public verifyWebhookSignature(
+    rawBody: string,
+    signatureHeader?: string
+  ): boolean {
     if (!this.webhookSecret || !signatureHeader) return false;
-    const expected = crypto.createHmac('sha256', this.webhookSecret).update(rawBody).digest('hex');
+    const expected = crypto
+      .createHmac('sha256', this.webhookSecret)
+      .update(rawBody)
+      .digest('hex');
     const actualBuf = Buffer.from(signatureHeader);
     const expectedBuf = Buffer.from(expected);
     if (actualBuf.length !== expectedBuf.length) return false;
@@ -111,194 +126,248 @@ export class LeadratAdapter {
       throw Object.assign(new Error('Referral not found'), { statusCode: 404 });
     }
     if (!lead.consentAt) {
-      throw Object.assign(new Error('Client consent record is required prior to CRM sync'), { statusCode: 400 });
+      throw Object.assign(
+        new Error('Client consent record is required prior to CRM sync'),
+        { statusCode: 400 }
+      );
     }
 
-    const idempotencyKey = `outbound-lead-create:${lead.id}`;
+    if (
+      lead.status === 'DRAFT' ||
+      (lead.originatingAgencyId && lead.agencyReviewStage !== 'AGENCY_APPROVED')
+    ) {
+      throw Object.assign(new Error('Referral is awaiting agency approval'), {
+        statusCode: 409,
+      });
+    }
+    const key = 'outbound-lead-create:' + lead.id;
+    const event = await prisma.crmSyncEvent.upsert({
+      where: { idempotencyKey: key },
+      update: {},
+      create: {
+        leadId,
+        direction: 'OUTBOUND',
+        eventType: 'LEAD_CREATE',
+        idempotencyKey: key,
+        status: 'PENDING',
+      },
+    });
+    const notice = lead.structuredData as {crmConsentNotice?: string} | null;
+    if (notice?.crmConsentNotice !== 'LEADRAT_CONTACT_V1' && ['PENDING','AUTH_FAILED'].includes(event.status)) {
+      return prisma.crmSyncEvent.update({where:{id:event.id},data:{status:'CONSENT_REQUIRED'}});
+    }
+    if (
+      !this.isConfigured() ||
+      !['PENDING', 'AUTH_FAILED'].includes(event.status)
+    )
+      return event;
+    const token = await this.accessToken();
+    const claim = await prisma.crmSyncEvent.updateMany({
+      where: { id: event.id, status: { in: ['PENDING', 'AUTH_FAILED'] } },
+      data: {
+        status: 'PROCESSING',
+        attempts: { increment: 1 },
+      },
+    });
+    if (!claim.count)
+      return prisma.crmSyncEvent.findUniqueOrThrow({ where: { id: event.id } });
     const dto = this.mapReferralToCrmDto(lead);
-
-    const existing = await prisma.crmSyncEvent.findUnique({ where: { idempotencyKey } });
-    if (existing && existing.status === 'SUCCEEDED') {
-      return existing;
-    }
-
-    const event = existing
-      ? await prisma.crmSyncEvent.update({
-          where: { id: existing.id },
-          data: { status: 'PROCESSING', attempts: { increment: 1 }, payload: dto as object },
-        })
-      : await prisma.crmSyncEvent.create({
-          data: {
-            leadId: lead.id,
-            direction: 'OUTBOUND',
-            eventType: 'LEAD_CREATE',
-            idempotencyKey,
-            status: 'PROCESSING',
-            attempts: 1,
-            payload: dto as object,
-          },
-        });
-
-    if (!this.isConfigured()) {
-      const updated = await prisma.crmSyncEvent.update({
-        where: { id: event.id },
-        data: {
-          status: 'PENDING',
-          nextRetryAt: new Date(Date.now() + 15 * 60 * 1000),
-          errorMessage: 'Leadrat API credentials and verified endpoint are not configured in this environment.',
-        },
-      });
-      await prisma.lead.update({
-        where: { id: lead.id },
-        data: { crmSyncStatus: 'PENDING_CONFIGURATION' },
-      });
-      return updated;
-    }
-
+    // The Enterprise contract has no create idempotency header. Never replay an ambiguous POST.
     try {
-      const resp = await fetch(`${this.apiUrl}/leads`, {
+      const id = await this.provider('/api/v1/lead', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.apiKey}`,
-          'X-Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify(dto),
+        headers: { Authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          name: dto.clientName,
+          contactNo: dto.clientPhone,
+          email: dto.clientEmail ?? undefined,
+          enquiry: {
+            leadSource: 'Website',
+            subSource: 'Prospera Referral Portal',
+          },
+          notes: JSON.stringify({
+            reference: dto.prosperaReference,
+            referrerId: dto.attribution.partnerId,
+            agencyId: dto.attribution.agencyId,
+            service: dto.serviceSlug,
+            packageId: dto.packageId,
+            propertyId: dto.propertyListingId,
+          }),
+        }),
       });
-
-      if (!resp.ok) {
-        const backoffMinutes = Math.min(60, Math.pow(2, event.attempts));
-        const failed = await prisma.crmSyncEvent.update({
-          where: { id: event.id },
+      if (
+        typeof id !== 'string' ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+      )
+        throw new Error('Missing CRM lead ID');
+      return await prisma.$transaction(async (tx) => {
+        await tx.lead.update({
+          where: { id: leadId },
           data: {
-            status: resp.status === 429 || resp.status >= 500 ? 'FAILED' : 'DEAD_LETTER',
-            nextRetryAt: new Date(Date.now() + backoffMinutes * 60 * 1000),
-            errorMessage: `CRM provider returned HTTP ${resp.status}`,
+            crmLeadId: id,
+            crmLastSyncedAt: new Date(),
+            crmSyncStatus: 'SYNCED',
           },
         });
-        await prisma.lead.update({
-          where: { id: lead.id },
-          data: { crmSyncStatus: 'SYNC_FAILED' },
-        });
-        return failed;
-      }
-
-      const body = (await resp.json().catch(() => ({}))) as { id?: string; leadId?: string };
-      const crmLeadId = body.id || body.leadId || null;
-
-      const succeeded = await prisma.crmSyncEvent.update({
-        where: { id: event.id },
-        data: {
-          status: 'SUCCEEDED',
-          externalId: crmLeadId,
-          responseSummary: { accepted: true, crmLeadId },
-          errorMessage: null,
-        },
-      });
-
-      await prisma.lead.update({
-        where: { id: lead.id },
-        data: {
-          crmLeadId,
-          crmSyncStatus: 'SYNCED',
-          crmLastSyncedAt: new Date(),
-        },
-      });
-
-      if (actorUserId) {
-        await prisma.auditLog.create({
+        await tx.auditLog.create({
           data: {
             actorUserId,
             entityType: 'LEAD',
-            entityId: lead.id,
+            entityId: leadId,
             action: 'CRM_OUTBOUND_SYNC',
-            newValues: { crmLeadId, status: 'SYNCED' },
+            newValues: { crmLeadId: id },
           },
         });
-      }
-
-      return succeeded;
+        return tx.crmSyncEvent.update({
+          where: { id: event.id },
+          data: { status: 'SUCCEEDED', externalId: id },
+        });
+      });
     } catch {
-      const backoffMinutes = Math.min(60, Math.pow(2, event.attempts));
-      const failed = await prisma.crmSyncEvent.update({
+      return prisma.crmSyncEvent.update({
         where: { id: event.id },
         data: {
-          status: 'FAILED',
-          nextRetryAt: new Date(Date.now() + backoffMinutes * 60 * 1000),
-          errorMessage: 'Network failure communicating with CRM provider.',
+          status: 'RECONCILIATION_REQUIRED',
+          errorMessage:
+            'Delivery unconfirmed. Check the Prospera reference in Leadrat before resubmitting.',
         },
       });
-      await prisma.lead.update({
-        where: { id: lead.id },
-        data: { crmSyncStatus: 'SYNC_FAILED' },
-      });
-      return failed;
     }
   }
 
-  public async handleInboundStageUpdate(input: {
-    crmLeadId?: string;
-    prosperaReference?: string;
-    crmStage: AllowedCrmStage;
-    eventId: string;
-  }) {
-    const lead = await prisma.lead.findFirst({
-      where: input.crmLeadId
-        ? { crmLeadId: input.crmLeadId }
-        : { referenceNo: input.prosperaReference },
+  private async provider(path: string, options: RequestInit) {
+    const res = await fetch('https://connect.leadrat.com' + path, {
+      ...options,
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+      headers: { 'Content-Type': 'application/json', ...options.headers },
     });
-    if (!lead) {
-      throw Object.assign(new Error('Matching Prospera referral not found'), { statusCode: 404 });
+    if (!res.ok) throw new Error('Leadrat HTTP ' + res.status);
+    const body = await res.json();
+    if (body.succeeded !== true || body.data == null)
+      throw new Error('Leadrat did not confirm the operation');
+    return body.data;
+  }
+
+  private async accessToken(): Promise<string> {
+    if (!this.isConfigured())
+      throw Object.assign(new Error('Leadrat delivery is disabled'), {
+        statusCode: 503,
+      });
+    const data = await this.provider('/api/v1/authentication/token', {
+      method: 'POST',
+      headers: { tenant: process.env.LEADRAT_TENANT! },
+      body: JSON.stringify({
+        apiKey: this.apiKey,
+        secretKey: process.env.LEADRAT_SECRET_KEY,
+      }),
+    });
+    if (typeof data.accessToken !== 'string' || !data.accessToken)
+      throw new Error('Leadrat token unavailable');
+    return data.accessToken;
+  }
+
+  async pollLead(leadId: string) {
+    const lead = await prisma.lead.findUniqueOrThrow({ where: { id: leadId } });
+    if (
+      !lead.consentAt ||
+      !lead.crmLeadId ||
+      lead.status === 'DRAFT' ||
+      (lead.originatingAgencyId && lead.agencyReviewStage !== 'AGENCY_APPROVED')
+    ) {
+      throw Object.assign(new Error('No approved CRM link for this referral'), {
+        statusCode: 409,
+      });
     }
-
-    const idempotencyKey = `inbound:${input.eventId}`;
-    const existing = await prisma.crmSyncEvent.findUnique({ where: { idempotencyKey } });
-    if (existing) return existing;
-
-    const event = await prisma.crmSyncEvent.create({
-      data: {
-        leadId: lead.id,
-        direction: 'INBOUND',
-        eventType: 'CRM_STAGE_UPDATE',
-        idempotencyKey,
-        status: 'SUCCEEDED',
-        attempts: 1,
-        externalId: input.crmLeadId ?? lead.crmLeadId,
-        payload: { crmStage: input.crmStage },
-      },
+    const data = await this.provider(
+      '/api/v1/lead/' + encodeURIComponent(lead.crmLeadId),
+      { headers: { Authorization: 'Bearer ' + (await this.accessToken()) } }
+    );
+    const stage = data.status?.displayName || data.status?.status;
+    const at = new Date(data.lastModifiedOn);
+    if (
+      data.id !== lead.crmLeadId ||
+      typeof stage !== 'string' ||
+      !stage.trim() ||
+      stage.length > 80 ||
+      !Number.isFinite(at.getTime())
+    ) {
+      throw new Error('Incomplete CRM status response');
+    }
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM leads WHERE id=${leadId}::uuid FOR UPDATE`;
+      const latest = await tx.crmSyncEvent.findFirst({
+        where: { leadId, direction: 'INBOUND' },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (latest && latest.createdAt >= at) return latest;
+      const key = 'poll:' + lead.crmLeadId + ':' + at.toISOString();
+      const authors = new Set(
+        (process.env.LEADRAT_PUBLIC_NOTE_AUTHOR_IDS || '')
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean)
+      );
+      const prefix = '[Prospera referral update] ';
+      const notes: string[] = [];
+      if (Array.isArray(data.communications))
+        for (const entry of data.communications) {
+          if (
+            authors.has(entry?.createdBy) && (!entry.lastModifiedBy || authors.has(entry.lastModifiedBy)) &&
+            typeof entry.message === 'string' &&
+            entry.message.startsWith(prefix)
+          ) {
+            const note = entry.message.slice(prefix.length).trim();
+            if (note && note.length <= 1000 && !notes.includes(note))
+              notes.push(note);
+          }
+        }
+      const event = await tx.crmSyncEvent.create({
+        data: {
+          leadId,
+          direction: 'INBOUND',
+          eventType: 'CRM_STAGE_UPDATE',
+          idempotencyKey: key,
+          status: 'SUCCEEDED',
+          externalId: lead.crmLeadId,
+          createdAt: at,
+          payload: { stage, notes },
+        },
+      });
+      await tx.lead.update({
+        where: { id: leadId },
+        data: { crmStage: stage, crmLastSyncedAt: at, crmSyncStatus: 'SYNCED' },
+      });
+      return event;
     });
-
-    await prisma.lead.update({
-      where: { id: lead.id },
-      data: {
-        crmStage: input.crmStage,
-        crmLastSyncedAt: new Date(),
-        crmSyncStatus: 'SYNCED',
-      },
-    });
-
-    return event;
   }
 
   public async getIntegrationStatus() {
-    const [totalEvents, pendingCount, failedCount, lastSuccess] = await Promise.all([
-      prisma.crmSyncEvent.count(),
-      prisma.crmSyncEvent.count({ where: { status: 'PENDING' } }),
-      prisma.crmSyncEvent.count({ where: { status: { in: ['FAILED', 'DEAD_LETTER'] } } }),
-      prisma.crmSyncEvent.findFirst({
-        where: { status: 'SUCCEEDED' },
-        orderBy: { updatedAt: 'desc' },
-        select: { updatedAt: true },
-      }),
-    ]);
+    const [totalEvents, pendingCount, failedCount, lastSuccess] =
+      await Promise.all([
+        prisma.crmSyncEvent.count(),
+        prisma.crmSyncEvent.count({ where: { status: 'PENDING' } }),
+        prisma.crmSyncEvent.count({
+          where: {
+            status: {
+              in: ['FAILED', 'DEAD_LETTER', 'RECONCILIATION_REQUIRED'],
+            },
+          },
+        }),
+        prisma.crmSyncEvent.findFirst({
+          where: { status: 'SUCCEEDED' },
+          orderBy: { updatedAt: 'desc' },
+          select: { updatedAt: true },
+        }),
+      ]);
 
     return {
       provider: 'LEADRAT_CRM',
       configured: this.isConfigured(),
-      webhookConfigured: Boolean(this.webhookSecret),
+      webhookConfigured: false,
       propertyInventoryVerified: false,
       propertyInventoryBlocker:
-        'Leadrat property inventory OpenAPI endpoint has not been provisioned; admin-approved catalog and manual import workflow active.',
+        'Inventory endpoints are documented. Tenant access and automatic import remain unverified.',
       totalEvents,
       pendingCount,
       failedCount,

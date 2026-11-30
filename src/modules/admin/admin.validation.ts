@@ -87,6 +87,7 @@ export const inviteUserSchema = z.object({
 });
 
 export const updateUserSchema = z.object({
+  operationalAssignee:z.boolean().optional(),
   fullName: z.string().trim().min(2).max(255).optional(),
   phone: z.string().trim().max(50).nullable().optional(),
   whatsapp: z.string().trim().max(50).nullable().optional(),

@@ -158,6 +158,7 @@ enum NotificationStatus {
 // ----------------------------------------------------------------------------
 
 model User {
+  operationalAssignee Boolean @default(false) @map("operational_assignee")
   id              String        @id @default(uuid()) @db.Uuid
   email           String        @unique @db.VarChar(255)
   passwordHash    String        @map("password_hash") @db.VarChar(255)
@@ -442,6 +443,8 @@ model ServicePackage {
 }
 
 model CommissionRule {
+  packageId String? @map("package_id") @db.Uuid
+  currency String @default("AED") @db.VarChar(3)
   id                   String    @id @default(uuid()) @db.Uuid
   serviceId            String?   @map("service_id") @db.Uuid
   service              Service?  @relation(fields: [serviceId], references: [id])
@@ -495,7 +498,7 @@ model Lead {
   clientName                 String     @map("client_name") @db.VarChar(255)
   clientEmail                String?    @map("client_email") @db.VarChar(255)
   clientPhone                String     @map("client_phone") @db.VarChar(50)
-  expectedDealValue          Decimal    @map("expected_deal_value") @db.Decimal(12, 2)
+  expectedDealValue          Decimal?    @map("expected_deal_value") @db.Decimal(12, 2)
   actualDealValue            Decimal?   @map("actual_deal_value") @db.Decimal(12, 2)
   currency                   String     @default("AED") @db.VarChar(3)
 
@@ -515,6 +518,7 @@ model Lead {
   crmSyncStatus              String? @map("crm_sync_status") @db.VarChar(40)
   crmLastSyncedAt            DateTime? @map("crm_last_synced_at") @db.Timestamptz
   crmStage                   String? @map("crm_stage") @db.VarChar(80)
+  commissionTerms Json? @map("commission_terms")
   commissionRuleId           String? @map("commission_rule_id") @db.Uuid
   commissionRuleVersion      Int?    @map("commission_rule_version")
   revision                   Int @default(0)
@@ -786,6 +790,23 @@ model PropertyListing {
   @@unique([externalSource, externalId])
   @@index([status, location])
   @@map("property_listings")
+}
+
+model ReferralQuotation {
+  id String @id @default(uuid()) @db.Uuid
+  leadId String @map("lead_id") @db.Uuid
+  version Int
+  status String @db.VarChar(30)
+  items Json
+  currency String @db.VarChar(3)
+  total Decimal? @db.Decimal(12,2)
+  commissionEstimate Decimal? @map("commission_estimate") @db.Decimal(12,2)
+  commissionTerms Json? @map("commission_terms")
+  message String? @db.Text
+  actorId String @map("actor_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@unique([leadId, version])
+  @@map("referral_quotations")
 }
 
 model CrmSyncEvent {

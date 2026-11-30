@@ -278,7 +278,6 @@ describe('PrismaReferralRepository (Isolated Mocked Delegate Tests)', () => {
         include: {
           category: true,
           packages: { where: { isActive: true }, orderBy: { displayOrder: 'asc' } },
-          commissionRules: { where: { isActive: true } },
         },
         orderBy: { name: 'asc' },
       });

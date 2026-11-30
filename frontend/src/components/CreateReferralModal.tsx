@@ -35,10 +35,7 @@ export const CreateReferralModal: React.FC<CreateReferralModalProps> = ({
 
   if (!isOpen) return null;
 
-  const selectedService = services.find((s) => s.id === serviceId) || services[0];
   const dealValueNum = parseFloat(expectedDealValue) || 0;
-  const commissionBps = selectedService?.defaultPartnerCommissionBps || 250;
-  const estimatedCommission = (dealValueNum * commissionBps) / 10000;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,35 +206,7 @@ export const CreateReferralModal: React.FC<CreateReferralModalProps> = ({
               />
             </div>
 
-            {/* Commission Preview Card */}
-            <div
-              style={{
-                backgroundColor: 'var(--blue-subtle)',
-                border: '1px solid var(--blue-border)',
-                borderRadius: 'var(--radius-md)',
-                padding: '14px 18px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <p style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--blue-primary)', textTransform: 'uppercase' }}>
-                  Estimated Partner Commission
-                </p>
-                <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                  Accrues automatically into your ledger once deal reaches WON.
-                </p>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--blue-primary)' }}>
-                  {new Intl.NumberFormat('en-AE', { style: 'currency', currency: 'AED', maximumFractionDigits: 0 }).format(estimatedCommission)}
-                </span>
-                <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  ({(commissionBps / 100).toFixed(1)}% rate)
-                </span>
-              </div>
-            </div>
+            <p>Applicable commission terms appear in the referral details after submission.</p>
 
             {/* Strategic Notes */}
             <div className="form-group">

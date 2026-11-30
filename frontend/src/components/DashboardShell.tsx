@@ -111,7 +111,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto w-full min-w-0 max-w-screen-2xl px-3 py-4 sm:px-5 xl:px-6">
           {process.env.NEXT_PUBLIC_CLIENT_BETA === 'true' && (
             <p className="mb-2 text-sm text-slate-700">
-              Client beta · Use synthetic records. Email, CRM sync, live property publication,
+              Client beta · Use synthetic records. Email, CRM sync, live inventory sync,
               contract acceptance and payouts are disabled.
             </p>
           )}
