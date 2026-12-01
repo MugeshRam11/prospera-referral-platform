@@ -105,6 +105,12 @@ export const updateUserStatusSchema = z.object({
 });
 
 export const adminReferralQuerySchema = z.object({
+  assignmentStatus:z.enum(['ASSIGNED','UNASSIGNED']).optional(),
+  categoryId:z.string().uuid().optional(),
+  originatingAgencyId:z.string().uuid().optional(),
+  referenceNo:z.string().trim().max(80).optional(),
+  crmSyncStatus:z.string().max(80).optional(),
+  startDate:z.iso.date().optional(), endDate:z.iso.date().optional(),
   search: z.string().optional(),
   status: z.string().optional(),
   serviceId: z.string().optional(),

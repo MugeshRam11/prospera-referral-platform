@@ -27,6 +27,8 @@ import {
 const kycService = new KycService();
 const bankingService = new BankingService();
 
+const unassignedIntake = { coordinatorId:null, status:LeadStatus.SUBMITTED } satisfies Prisma.LeadWhereInput;
+
 export class AdminService {
   /**
    * Computes accurate administrative overview metrics using live database aggregates.
@@ -97,10 +99,7 @@ export class AdminService {
       }),
       // Unassigned Leads awaiting triage
       prisma.lead.count({
-        where: {
-          agentId: null,
-          status: LeadStatus.SUBMITTED,
-        },
+        where: unassignedIntake,
       }),
       // Active Referrals Pipeline
       prisma.lead.count({
@@ -1191,6 +1190,9 @@ export class AdminService {
    * Administrative invitation of a new user.
    */
   public async inviteUser(input: InviteUserInput, adminId: string, ipAddress?: string, userAgent?: string) {
+    if ((input.role===Role.ADMIN || input.role===Role.COORDINATOR) && (input.agencyId || input.agencyRole || input.agentType==='AGENCY_MEMBER')) {
+      throw new AppError(400,'Internal Prospera accounts cannot belong to an external agency');
+    }
     const existing = await prisma.user.findUnique({
       where: { email: input.email },
     });
@@ -1640,6 +1642,16 @@ export class AdminService {
       whereClause.coordinatorId = coordinatorId;
     }
 
+    if(input.assignmentStatus==='UNASSIGNED') whereClause.AND=[unassignedIntake];
+    if(input.assignmentStatus==='ASSIGNED') whereClause.AND=[{coordinatorId:{not:null}}];
+    if(input.categoryId) whereClause.service={categoryId:input.categoryId};
+    if(input.originatingAgencyId) whereClause.originatingAgencyId=input.originatingAgencyId;
+    if(input.referenceNo) whereClause.referenceNo=input.referenceNo;
+    if(input.crmSyncStatus) whereClause.crmSyncStatus=input.crmSyncStatus;
+    if(input.startDate || input.endDate) whereClause.createdAt={
+      ...(input.startDate && {gte:new Date(input.startDate)}),
+      ...(input.endDate && {lt:new Date(Date.parse(input.endDate)+86400000)})
+    };
     if (search && search.trim().length > 0) {
       const term = search.trim();
       whereClause.OR = [

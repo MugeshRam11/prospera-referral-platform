@@ -46,6 +46,18 @@ import { ApiClient } from '../../lib/api';
 import founderAvatar from '../../assets/founder.webp';
 
 export default function SettingsPage() {
+  const [user,setUser]=useState<Awaited<ReturnType<typeof ApiClient.getMe>> | null>(null);
+  const [error,setError]=useState('');
+  useEffect(()=>{ApiClient.getMe().then(setUser).catch(e=>setError(e.message));},[]);
+  if(!user) return <p role="status">{error || 'Loading account settings…'}</p>;
+  if(user.role!=='ADMIN' && user.role!=='COORDINATOR') return <ExternalSettings/>;
+  return <section className="business-workspace"><header><h1>Account &amp; organization settings</h1></header>
+    <article><h2>{user.role==='ADMIN'?'Administrator':'Coordinator'} profile</h2><p>{user.fullName}</p><p>{user.email}</p></article>
+    <article><h2>Internal organization</h2><p>Prospera Partners LLC FC</p></article>
+    {user.role==='ADMIN' && <article><h2>Platform operations</h2><div className="flex flex-wrap gap-4"><Link href="/admin/users">Manage authorized users</Link><Link href="/admin/coordinators">Manage coordinators</Link><Link href="/admin/audit-logs">Administrative audit history</Link></div></article>}
+  </section>;
+}
+function ExternalSettings() {
   const [activeTab, setActiveTab] = useState<'profile' | 'agency' | 'support'>('profile');
 
   // Profile States

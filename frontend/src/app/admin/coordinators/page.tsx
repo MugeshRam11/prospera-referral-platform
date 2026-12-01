@@ -73,7 +73,7 @@ export default function AdminCoordinatorsPage() {
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold text-slate-900 tracking-tight">Platform Coordinators</h2>
             <span className="text-xs bg-indigo-50 text-indigo-700 font-semibold px-2.5 py-0.5 rounded-full border border-indigo-200">
-              {pagination.total} Active
+              {pagination.total} coordinators
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -95,7 +95,7 @@ export default function AdminCoordinatorsPage() {
             className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-xs transition-colors"
           >
             <Plus size={14} />
-            <span>Assign New Coordinator</span>
+            <span>Manage internal accounts</span>
           </Link>
         </div>
       </div>
@@ -163,6 +163,12 @@ export default function AdminCoordinatorsPage() {
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 leading-snug">{c.fullName}</h4>
+                      <Link href={'/admin/referrals?coordinatorId='+c.id}>View assigned referrals</Link>
+                      <details><summary>Manage access</summary><form onSubmit={async e=>{
+                        e.preventDefault();const f=new FormData(e.currentTarget);
+                        try{await ApiClient.updateAdminUserStatus(c.id,String(f.get('status')),String(f.get('reason')));await loadCoordinators();}
+                        catch(err){setErrorMsg((err as Error).message);}
+                      }}><label>Access status<select name="status" defaultValue={c.accountStatus}><option value={c.accountStatus}>{c.accountStatus}</option>{['ACTIVE','SUSPENDED'].filter(x=>x!==c.accountStatus).map(x=><option key={x}>{x}</option>)}</select></label><label>Reason<input name="reason" required maxLength={500}/></label><button>Confirm change</button></form></details>
                       <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-0.5">
                         <Mail size={11} />
                         <span className="truncate max-w-[170px]">{c.email}</span>

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useState, useEffect } from 'react';
 import {
   FileText,
@@ -75,12 +76,12 @@ export default function AdminReferralsPage() {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await ApiClient.getAdminAllReferrals({
-        search: search.trim() || undefined,
-        status: status !== 'ALL' ? status : undefined,
-        page,
-        limit: 15,
-      });
+      const filters=new URLSearchParams(window.location.search);
+      for(const [key,value] of Array.from(filters.entries())) if(!value) filters.delete(key);
+      filters.set('page',String(page));filters.set('limit','15');
+      if(search.trim()) filters.set('search',search.trim());
+      if(status!=='ALL') filters.set('status',status);
+      const res=await ApiClient.request<{referrals:AdminReferralRecord[];pagination:PaginationMeta}>('/admin/referrals?'+filters);
       setReferrals(res.referrals || []);
       setPagination(res.pagination);
     } catch (err: unknown) {
@@ -181,6 +182,12 @@ export default function AdminReferralsPage() {
         </button>
       </div>
 
+      <form action="/admin/referrals" className="business-grid" key={typeof window==='undefined'?'':window.location.search}>
+        {Object.entries({assignmentStatus:'Coordinator assignment',referenceNo:'Referral reference',categoryId:'Service category ID',serviceId:'Service ID',coordinatorId:'Coordinator ID',agentId:'Operational agent ID',originatingAgencyId:'Agency ID',partnerId:'Original referrer ID',crmSyncStatus:'CRM status',startDate:'From date',endDate:'Through date'}).map(([name,label])=>{
+          const value=typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(name)||'';
+          return <label key={name}>{label}{name==='assignmentStatus'?<select name={name} defaultValue={value}><option value="">All assignments</option><option>UNASSIGNED</option><option>ASSIGNED</option></select>:<input name={name} defaultValue={value} type={name.endsWith('Date')?'date':'text'}/>}</label>;
+        })}<button type="submit">Apply filters</button>
+      </form>
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center gap-3">
         <form onSubmit={handleSearchSubmit} className="relative flex-1 w-full">
@@ -206,7 +213,7 @@ export default function AdminReferralsPage() {
             <option value="ALL">All Statuses</option>
             <option value="SUBMITTED">Submitted</option>
             <option value="CONTACTED">Contacted</option>
-            <option value="IN_PROGRESS">In Progress</option>
+            <option value="ASSIGNED">Assigned</option><option value="QUALIFIED">Qualified</option><option value="NEGOTIATION">Negotiation</option>
             <option value="WON">Won Deal</option>
             <option value="LOST">Lost</option>
             <option value="CANCELLED">Cancelled</option>
@@ -260,7 +267,7 @@ export default function AdminReferralsPage() {
                 {referrals.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{r.clientName}</div>
+                      <Link className="font-bold text-blue-800 underline" href={"/admin/referrals/"+r.id}>{r.clientName}</Link>
                       <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                         <Phone size={11} className="text-slate-400" />
                         <span>{r.clientPhone}</span>

@@ -101,7 +101,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title: 'Referrals & Services',
           items: [
             { label: 'Referrals Pipeline', href: '/admin/referrals', icon: FileText },
-            { label: 'Service Catalog', href: '/admin/services', icon: Layers },
+            { label: 'Service Catalogue', href: '/admin/services', icon: Layers },
+            { label: 'Property Listings', href: '/admin/properties', icon: Building2 },
+            { label: 'Off-plan properties', href: '/admin/properties/off-plan', icon: Building2 },
+            { label: 'Ready properties', href: '/admin/properties/ready', icon: Building2 },
+            { label: 'Resale properties', href: '/admin/properties/resale', icon: Building2 },
+            { label: 'Commission Rules', href: '/admin/commission-rules', icon: Coins },
+            { label: 'Integration Monitoring', href: '/admin/integrations', icon: History },
           ],
         },
         {

@@ -38,10 +38,10 @@ const steps: Record<string, string[]> = {
   UNPUBLISHED: ['PENDING_REVIEW'],
   REJECTED: ['PENDING_REVIEW'],
 };
-export function PropertyCatalogue({ admin = false }: { admin?: boolean }) {
+export function PropertyCatalogue({ admin = false, classification = '' }: { admin?: boolean; classification?: string }) {
   const [items, setItems] = useState<Listing[]>([]),
     [service, setService] = useState(''),
-    [filter, setFilter] = useState(''),
+    [filter, setFilter] = useState(classification),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false);
@@ -155,7 +155,7 @@ export function PropertyCatalogue({ admin = false }: { admin?: boolean }) {
       )}
       <label>
         Classification
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <select disabled={!!classification} value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">All properties</option>
           {['OFF_PLAN', 'READY', 'RESALE'].map((v) => (
             <option key={v}>{v}</option>

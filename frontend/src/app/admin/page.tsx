@@ -269,7 +269,7 @@ export default function AdminOverviewPage() {
 
             <div className="mt-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-600 font-medium">Unassigned Referrals</span>
+                <Link className="text-sm underline" href="/admin/referrals?assignmentStatus=UNASSIGNED">Unassigned referrals</Link>
                 <span
                   className={`text-sm font-extrabold ${
                     (metrics?.unassignedLeads ?? 0) > 0 ? 'text-rose-600' : 'text-slate-900'
@@ -292,7 +292,7 @@ export default function AdminOverviewPage() {
           </div>
 
           <Link
-            href="/admin/referrals"
+            href="/admin/referrals?assignmentStatus=UNASSIGNED"
             className="mt-4 pt-3 border-t border-slate-100 text-[11px] font-bold text-blue-600 hover:text-blue-700 flex items-center justify-between group"
           >
             <span>Open Pipeline Management</span>
