@@ -29,6 +29,52 @@ const bankingService = new BankingService();
 
 const unassignedIntake = { coordinatorId:null, status:LeadStatus.SUBMITTED } satisfies Prisma.LeadWhereInput;
 
+export function adminPipelineWhere(input:AdminReferralQueryInput):Prisma.LeadWhereInput {
+    const { search, status, serviceId, partnerId, agentId, coordinatorId } = input;
+
+
+    const whereClause: Prisma.LeadWhereInput = {};
+
+    if (status && status !== 'ALL') {
+      whereClause.status = status as LeadStatus;
+    }
+    if (serviceId) {
+      whereClause.serviceId = serviceId;
+    }
+    if (partnerId) {
+      whereClause.partnerId = partnerId;
+    }
+    if (agentId) {
+      whereClause.agentId = agentId;
+    }
+    if (coordinatorId) {
+      whereClause.coordinatorId = coordinatorId;
+    }
+
+    if(input.assignmentStatus==='UNASSIGNED') whereClause.AND=[unassignedIntake];
+    if(input.assignmentStatus==='ASSIGNED') whereClause.AND=[{coordinatorId:{not:null}}];
+    if(input.categoryId) whereClause.service={categoryId:input.categoryId};
+    if(input.originatingAgencyId) whereClause.originatingAgencyId=input.originatingAgencyId;
+    if(input.referenceNo) whereClause.referenceNo=input.referenceNo;
+    if(input.crmSyncStatus) whereClause.crmSyncStatus=input.crmSyncStatus;
+    if(input.startDate || input.endDate) whereClause.createdAt={
+      ...(input.startDate && {gte:new Date(input.startDate)}),
+      ...(input.endDate && {lt:new Date(Date.parse(input.endDate)+86400000)})
+    };
+    if (search && search.trim().length > 0) {
+      const term = search.trim();
+      whereClause.OR = [
+        { referenceNo: { contains: term, mode: 'insensitive' } },
+        { clientName: { contains: term, mode: 'insensitive' } },
+        { clientEmail: { contains: term, mode: 'insensitive' } },
+        { clientPhone: { contains: term, mode: 'insensitive' } },
+      ];
+    }
+
+  if(input.phase==='IN_PROGRESS')whereClause.AND=[...(Array.isArray(whereClause.AND)?whereClause.AND:[]),{status:{in:['ASSIGNED','CONTACTED','QUALIFIED','PROPOSAL_SENT','NEGOTIATION']}}];
+  return whereClause;
+}
+
 export class AdminService {
   /**
    * Computes accurate administrative overview metrics using live database aggregates.
@@ -1621,46 +1667,9 @@ export class AdminService {
    * Retrieves all platform referrals with search and filters for Admin portal.
    */
   public async getAllReferrals(input: AdminReferralQueryInput) {
-    const { search, status, serviceId, partnerId, agentId, coordinatorId, page, limit } = input;
-    const skip = (page - 1) * limit;
-
-    const whereClause: Prisma.LeadWhereInput = {};
-
-    if (status && status !== 'ALL') {
-      whereClause.status = status as LeadStatus;
-    }
-    if (serviceId) {
-      whereClause.serviceId = serviceId;
-    }
-    if (partnerId) {
-      whereClause.partnerId = partnerId;
-    }
-    if (agentId) {
-      whereClause.agentId = agentId;
-    }
-    if (coordinatorId) {
-      whereClause.coordinatorId = coordinatorId;
-    }
-
-    if(input.assignmentStatus==='UNASSIGNED') whereClause.AND=[unassignedIntake];
-    if(input.assignmentStatus==='ASSIGNED') whereClause.AND=[{coordinatorId:{not:null}}];
-    if(input.categoryId) whereClause.service={categoryId:input.categoryId};
-    if(input.originatingAgencyId) whereClause.originatingAgencyId=input.originatingAgencyId;
-    if(input.referenceNo) whereClause.referenceNo=input.referenceNo;
-    if(input.crmSyncStatus) whereClause.crmSyncStatus=input.crmSyncStatus;
-    if(input.startDate || input.endDate) whereClause.createdAt={
-      ...(input.startDate && {gte:new Date(input.startDate)}),
-      ...(input.endDate && {lt:new Date(Date.parse(input.endDate)+86400000)})
-    };
-    if (search && search.trim().length > 0) {
-      const term = search.trim();
-      whereClause.OR = [
-        { referenceNo: { contains: term, mode: 'insensitive' } },
-        { clientName: { contains: term, mode: 'insensitive' } },
-        { clientEmail: { contains: term, mode: 'insensitive' } },
-        { clientPhone: { contains: term, mode: 'insensitive' } },
-      ];
-    }
+    const {page,limit}=input;
+    const skip=(page-1)*limit;
+    const whereClause=adminPipelineWhere(input);
 
     const [total, referrals] = await Promise.all([
       prisma.lead.count({ where: whereClause }),
@@ -1710,7 +1719,7 @@ export class AdminService {
         clientName: r.clientName,
         clientEmail: r.clientEmail,
         clientPhone: r.clientPhone,
-        expectedDealValue: Number(r.expectedDealValue),
+        expectedDealValue: r.expectedDealValue == null ? null : Number(r.expectedDealValue),
         actualDealValue: r.actualDealValue ? Number(r.actualDealValue) : null,
         currency: r.currency,
         status: r.status,

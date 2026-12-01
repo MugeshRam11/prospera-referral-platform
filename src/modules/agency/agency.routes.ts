@@ -33,7 +33,7 @@ router.get(
 // Register a new agency
 router.post(
   '/register',
-  authorize(allRoles, onboardingStatuses),
+  authorize([Role.AGENT], onboardingStatuses),
   validate(registerAgencySchema),
   (req, res, next) => controller.registerAgency(req, res, next)
 );
@@ -57,7 +57,7 @@ router.post(
 // Join an agency using invitation token
 router.post(
   '/join',
-  authorize(allRoles, onboardingStatuses),
+  authorize([Role.AGENT], onboardingStatuses),
   validate(joinAgencySchema),
   (req, res, next) => controller.joinAgency(req, res, next)
 );

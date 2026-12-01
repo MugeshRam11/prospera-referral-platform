@@ -105,6 +105,7 @@ export const updateUserStatusSchema = z.object({
 });
 
 export const adminReferralQuerySchema = z.object({
+  phase:z.enum(['IN_PROGRESS']).optional(),
   assignmentStatus:z.enum(['ASSIGNED','UNASSIGNED']).optional(),
   categoryId:z.string().uuid().optional(),
   originatingAgencyId:z.string().uuid().optional(),

@@ -59,6 +59,7 @@ interface AdminReferralRecord {
 }
 
 export default function AdminReferralsPage() {
+  const [selected,setSelected]=useState<string[]>([]);
   const [referrals, setReferrals] = useState<AdminReferralRecord[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
@@ -148,10 +149,11 @@ export default function AdminReferralsPage() {
     }
   };
 
-  const formatAED = (val: number | string | undefined | null) => {
+  const formatValue = (val: number | string | undefined | null, currency:string) => {
+    if(val==null)return 'Pending';
     return new Intl.NumberFormat('en-AE', {
       style: 'currency',
-      currency: 'AED',
+      currency,
       maximumFractionDigits: 0,
     }).format(Number(val) || 0);
   };
@@ -182,6 +184,16 @@ export default function AdminReferralsPage() {
         </button>
       </div>
 
+      <form onSubmit={async e=>{
+        e.preventDefault();const scope=new FormData(e.currentTarget).get('scope');
+        try{
+          const filters=Object.fromEntries(Array.from(new URLSearchParams(window.location.search)).filter(([,v])=>v));
+          if(search)filters.search=search;if(status!=='ALL')filters.status=status;
+          const response=await fetch((process.env.NEXT_PUBLIC_API_URL||'/api/v1')+'/admin/referrals/export',{method:'POST',headers:{Authorization:'Bearer '+ApiClient.getToken(),'Content-Type':'application/json'},body:JSON.stringify({scope,filters,ids:selected})});
+          if(!response.ok)throw Error('Export failed. Check access and limit the result to 5,000 records.');
+          const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download='referral-pipeline.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+        }catch(err){setErrorMsg((err as Error).message)}
+      }}><label>Export records <select name="scope"><option value="filtered">Current filters</option><option value="selected">Selected records</option><option value="all">All authorized records</option></select></label> <button>Export to Excel</button></form>
       <form action="/admin/referrals" className="business-grid" key={typeof window==='undefined'?'':window.location.search}>
         {Object.entries({assignmentStatus:'Coordinator assignment',referenceNo:'Referral reference',categoryId:'Service category ID',serviceId:'Service ID',coordinatorId:'Coordinator ID',agentId:'Operational agent ID',originatingAgencyId:'Agency ID',partnerId:'Original referrer ID',crmSyncStatus:'CRM status',startDate:'From date',endDate:'Through date'}).map(([name,label])=>{
           const value=typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(name)||'';
@@ -267,7 +279,7 @@ export default function AdminReferralsPage() {
                 {referrals.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3 px-4">
-                      <Link className="font-bold text-blue-800 underline" href={"/admin/referrals/"+r.id}>{r.clientName}</Link>
+                      <input type="checkbox" aria-label={"Select "+r.clientName} checked={selected.includes(r.id)} onChange={e=>setSelected(e.target.checked?[...selected,r.id]:selected.filter(id=>id!==r.id))}/> <Link className="font-bold text-blue-800 underline" href={"/admin/referrals/"+r.id}>{r.clientName}</Link>
                       <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                         <Phone size={11} className="text-slate-400" />
                         <span>{r.clientPhone}</span>
@@ -316,7 +328,7 @@ export default function AdminReferralsPage() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
-                      {formatAED(r.actualDealValue || r.expectedDealValue)}
+                      {formatValue(r.actualDealValue ?? r.expectedDealValue,r.currency)}
                     </td>
                     <td className="py-3 px-4 text-right text-[11px] text-slate-400 whitespace-nowrap">
                       {new Date(r.createdAt).toLocaleDateString()}
