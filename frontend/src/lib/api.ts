@@ -311,8 +311,8 @@ export class ApiClient {
       email: string;
       role: 'AGENCY_ADMIN' | 'AGENT';
     }
-  ): Promise<{ id: string; email: string; inviteToken: string; expiresAt: string }> {
-    return await this.request<{ id: string; email: string; inviteToken: string; expiresAt: string }>(
+  ): Promise<{ id: string; email: string; inviteToken: string; inviteUrl?: string; expiresAt: string }> {
+    return await this.request<{ id: string; email: string; inviteToken: string; inviteUrl?: string; expiresAt: string }>(
       `/agency/${agencyId}/invitations`,
       {
         method: 'POST',

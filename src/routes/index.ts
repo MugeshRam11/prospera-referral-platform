@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { healthRouter } from './health.routes';
+import { invitationRouter } from '../modules/auth/invitation.routes';
 import { authRouter } from '../modules/auth/auth.routes';
 import { referralRouter } from '../modules/referrals/referral.routes';
 import { profileRouter } from '../modules/profile/profile.routes';
@@ -33,6 +34,7 @@ router.use('/', healthRouter);
 
 // Authentication & Session routes
 router.use('/auth', authRouter);
+router.use('/invitations', invitationRouter);
 
 // Referral Management routes
 router.use('/referrals', referralRouter);

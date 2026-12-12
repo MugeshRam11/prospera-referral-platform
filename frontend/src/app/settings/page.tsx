@@ -376,13 +376,6 @@ function ExternalSettings() {
     }
   };
 
-  const copyToken = (tok: string) => {
-    if (typeof navigator !== 'undefined') {
-      navigator.clipboard.writeText(tok);
-      setCopiedToken(tok);
-      setTimeout(() => setCopiedToken(null), 2000);
-    }
-  };
 
   // FAQ Data List
   const faqList = [
@@ -1415,15 +1408,26 @@ function ExternalSettings() {
                             </div>
                             <button
                               type="button"
-                              onClick={() => copyToken(inv.inviteToken)}
+                              onClick={async () => {
+                                try {
+                                  const issued = await ApiClient.inviteAgencyAgent(agencyData.agency!.id, {
+                                    email: inv.email, role: inv.role === 'AGENCY_ADMIN' ? 'AGENCY_ADMIN' : 'AGENT',
+                                  });
+                                  await navigator.clipboard.writeText(issued.inviteUrl || issued.inviteToken);
+                                  setCopiedToken(inv.id);
+                                  setTimeout(() => setCopiedToken(null), 2000);
+                                } catch {
+                                  setAgencyError('Could not copy the invitation.');
+                                }
+                              }}
                               className="px-2 py-1 rounded bg-white border border-slate-200 text-[10px] font-semibold flex items-center gap-1 hover:bg-slate-100 flex-shrink-0"
                             >
-                              {copiedToken === inv.inviteToken ? (
+                              {copiedToken === inv.id ? (
                                 <span className="text-emerald-600">Copied</span>
                               ) : (
                                 <>
                                   <Copy size={10} />
-                                  <span>Token</span>
+                                  <span>Copy invitation</span>
                                 </>
                               )}
                             </button>

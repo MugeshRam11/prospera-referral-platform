@@ -57,7 +57,7 @@ export class AuthService {
 
   /**
    * Register a new user
-   * Public registration unconditionally forces REFERRAL_PARTNER role.
+   * Invoked inside the invitation redemption transaction.
    */
   async register(
     input: RegisterInput,
@@ -174,7 +174,7 @@ export class AuthService {
 
     // Update user verification status
     const user = await this.repo.findUserByEmail(input.email);
-    if (user) {
+    if (user && input.purpose === OtpPurpose.SIGNUP_VERIFICATION) {
       await this.repo.updateUser(user.id, {
         emailVerifiedAt: new Date(),
         ...(user.accountStatus === AccountStatus.PENDING_VERIFICATION && {
@@ -184,8 +184,8 @@ export class AuthService {
     }
 
     return {
-      message: 'Email verified successfully.',
-      emailVerified: true,
+      message: input.purpose === OtpPurpose.SIGNUP_VERIFICATION ? 'Email verified successfully.' : 'Code verified successfully.',
+      emailVerified: input.purpose === OtpPurpose.SIGNUP_VERIFICATION || !!user?.emailVerifiedAt,
     };
   }
 

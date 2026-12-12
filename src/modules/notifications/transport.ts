@@ -8,6 +8,7 @@ export interface Message {
   event: EmailEvent;
   reference?: string | null;
   inviteToken?: string;
+  inviteUrl?: string;
 }
 
 function escapeHtml(value: string) {
@@ -16,7 +17,7 @@ function escapeHtml(value: string) {
 
 export function render(message: Message, portal: string) {
   const invitation = message.event === 'invitation';
-  const url = new URL(invitation ? '/settings' : '/referrals', portal).href;
+  const url = message.inviteUrl || new URL(invitation ? '/settings' : '/referrals', portal).href;
   const lines: string[] = [subjects[message.event]];
   if (message.reference) lines.push('Referral reference: ' + message.reference);
   if (invitation && message.inviteToken) lines.push('Sign in and enter this invitation code in Settings: ' + message.inviteToken);

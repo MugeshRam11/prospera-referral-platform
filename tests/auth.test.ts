@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import crypto from 'crypto';
 import { Role, AccountStatus, OtpPurpose } from '../src/types';
@@ -7,6 +7,16 @@ import { getAuthRepository, InMemoryAuthRepository } from '../src/modules/auth/a
 import { getLoginThrottler } from '../src/modules/auth/loginThrottler';
 import { parseEnv } from '../src/config';
 import argon2 from 'argon2';
+
+// Existing authentication tests isolate the account/OTP implementation. The PostgreSQL
+// enrollment suite exercises the actual invitation transaction through the HTTP routes.
+vi.mock('../src/modules/auth/enrollment', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/modules/auth/enrollment')>(),
+  registerEnrolled: async (_session: string, input: import('../src/modules/auth/auth.schemas').RegisterInput, ip?: string) => {
+    const { AuthService } = await import('../src/modules/auth/auth.service');
+    return new AuthService().register(input, ip);
+  },
+}));
 
 describe('Authentication and Role-Based Access Control', () => {
   const repo = getAuthRepository() as InMemoryAuthRepository;
@@ -91,6 +101,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should register a new user with REFERRAL_PARTNER role and PENDING_VERIFICATION status', async () => {
       const res = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       expect(res.status).toBe(201);
@@ -112,6 +123,7 @@ describe('Authentication and Role-Based Access Control', () => {
 
       const res = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(maliciousPayload);
 
       expect(res.status).toBe(201);
@@ -125,10 +137,12 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should return 409 Conflict if email is already registered', async () => {
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const duplicateRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       expect(duplicateRes.status).toBe(409);
@@ -148,6 +162,7 @@ describe('Authentication and Role-Based Access Control', () => {
       for (const password of weakPasswords) {
         const res = await request(app)
           .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
           .send({
             ...validRegistrationPayload,
             email: `user_${Math.random()}@example.com`,
@@ -163,6 +178,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should return 400 on malformed email address', async () => {
       const res = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send({
           ...validRegistrationPayload,
           email: 'not-an-email',
@@ -180,6 +196,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should verify email successfully with valid 6-digit code', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const code = regRes.body.data.otpCode;
@@ -205,6 +222,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should reject invalid verification code and report remaining attempts', async () => {
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const res = await request(app)
@@ -224,6 +242,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should enforce maximum five verification attempts limit and lock out', async () => {
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       // Attempt 1 to 5 with wrong code
@@ -253,6 +272,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-03: should be concurrency-safe under parallel verification burst attack', async () => {
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       // Fire 10 simultaneous verification requests concurrently
@@ -283,6 +303,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-03: should enforce single-use verification under concurrent submissions of the valid OTP', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const validCode = regRes.body.data.otpCode;
@@ -324,6 +345,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-03: should prevent attempt limit bypass when concurrent correct and incorrect submissions race', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const validCode = regRes.body.data.otpCode;
@@ -367,6 +389,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-04: should invalidate previous unconsumed OTP code when a new code is issued on resend', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const initialCode = regRes.body.data.otpCode;
@@ -424,6 +447,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should reject expired OTP code', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const code = regRes.body.data.otpCode;
@@ -454,6 +478,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should enforce 60-second cooldown on OTP resend requests', async () => {
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       // Attempt immediate resend without waiting for cooldown
@@ -477,6 +502,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-02: should throttle login after 5 failed attempts per account', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)
@@ -530,6 +556,7 @@ describe('Authentication and Role-Based Access Control', () => {
       // Existing email with wrong password
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const wrongPassRes = await request(app)
@@ -546,6 +573,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should reject login if email has not been verified', async () => {
       await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       const loginRes = await request(app)
@@ -562,6 +590,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should authenticate successfully with valid credentials after email verification', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)
@@ -595,6 +624,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should allow access to /api/v1/auth/me with valid session token', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)
@@ -647,6 +677,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-06: should revoke and reject session if idle timeout exceeds 2 hours', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)
@@ -690,6 +721,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('SEC-08: should not update lastActiveAt in database when requests are made within 5-minute touch window', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)
@@ -733,6 +765,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should revoke session on logout and deny subsequent requests', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)
@@ -777,6 +810,7 @@ describe('Authentication and Role-Based Access Control', () => {
     it('should revoke all active sessions for a user on revoke-all-sessions', async () => {
       const regRes = await request(app)
         .post('/api/v1/auth/register')
+        .set('Cookie', 'prospera_enrollment=' + 'a'.repeat(43))
         .send(validRegistrationPayload);
 
       await request(app)

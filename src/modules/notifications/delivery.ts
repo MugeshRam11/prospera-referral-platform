@@ -1,6 +1,7 @@
 import { NotificationLog } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { EmailEvent, recipientFilter, subjects } from './events';
+import { invitationToken, digest, invitationUrl } from '../auth/enrollment';
 import { Message } from './transport';
 
 const maxAttempts = 5;
@@ -13,7 +14,9 @@ async function prepare(row: NotificationLog): Promise<Message | null> {
     const invite = await prisma.agencyInvitation.findFirst({ where: {
       id: row.entityId, status: 'PENDING', expiresAt: { gt: new Date() }, email: row.recipientEmail,
     } });
-    return invite ? { ...message, inviteToken: invite.inviteToken } : null;
+    if (!invite) return null;
+    const token = invitationToken(invite.id);
+    return digest(token) === invite.tokenHash ? { ...message, inviteToken: token, inviteUrl: invitationUrl(token) } : null;
   }
   const lead = await prisma.lead.findUnique({ where: { id: row.entityId } });
   if (!lead || !row.recipientId || (event === 'assigned' && !lead.agentId)) return null;

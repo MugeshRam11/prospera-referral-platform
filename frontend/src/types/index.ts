@@ -156,7 +156,6 @@ export interface AgencyInvitationInfo {
   id: string;
   email: string;
   role: AgencyRole;
-  inviteToken: string;
   expiresAt: string;
   createdAt: string;
 }

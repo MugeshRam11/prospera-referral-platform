@@ -81,7 +81,7 @@ export default function AgencyPortalPage() {
         email: inviteEmail.trim(),
         role: inviteRole,
       });
-      setGeneratedInviteToken(res.inviteToken);
+      setGeneratedInviteToken(res.inviteUrl || res.inviteToken);
       setSuccessMsg(`Invitation dispatched to ${inviteEmail}.`);
       setInviteEmail('');
       loadAgency();
@@ -484,7 +484,7 @@ export default function AgencyPortalPage() {
 
               {generatedInviteToken && (
                 <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs">
-                  <span className="font-bold text-emerald-800 block">Invitation Token Generated:</span>
+                  <span className="font-bold text-emerald-800 block">Private invitation</span>
                   <div className="flex items-center justify-between mt-1 font-mono text-[11px] bg-white p-1.5 rounded border border-emerald-300">
                     <span className="truncate">{generatedInviteToken}</span>
                     <button

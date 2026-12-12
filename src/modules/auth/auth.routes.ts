@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { Role } from '@prisma/client';
+import { authRateLimit } from '../../middleware/authRateLimit';
+import { digest, enrollmentFromCookie } from './enrollment';
+import { prisma } from '../../lib/prisma';
+import { AppError } from './auth.service';
 import { AuthController } from './auth.controller';
 import { validateBody, authenticate, authorize } from '../../middleware';
 import {
@@ -12,7 +16,16 @@ import {
 const router = Router();
 const authController = new AuthController();
 
-// Public Authentication Endpoints
+router.use(['/register','/login','/verify-otp','/resend-otp'], authRateLimit);
+router.get('/register/context', async (req, res) => {
+  const enrollmentHash = digest(enrollmentFromCookie(req.headers.cookie));
+  const now = new Date();
+  const invitation = await prisma.agencyInvitation.findFirst({ where: {
+    enrollmentHash, status: 'PENDING', expiresAt: { gt: now }, enrollmentExpiresAt: { gt: now },
+  }, select: { email: true, purpose: true } });
+  if (!invitation) throw new AppError(403, 'Enrollment unavailable');
+  res.set('Cache-Control', 'no-store').json(invitation);
+});
 router.post('/register', validateBody(registerSchema), authController.register);
 router.post('/verify-otp', validateBody(verifyOtpSchema), authController.verifyOtp);
 router.post('/resend-otp', validateBody(resendOtpSchema), authController.resendOtp);

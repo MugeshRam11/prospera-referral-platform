@@ -12,6 +12,10 @@ const baseEnvSchema = z.object({
   DATABASE_URL: z
     .string()
     .default('postgresql://postgres:postgres@localhost:5432/prospera_referral_db?schema=public'),
+  ONBOARDING_ORIGIN: z.string().url().refine(value => {
+    const url = new URL(value);
+    return url.origin === value && (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)));
+  }, 'Use an HTTPS origin or a loopback development origin').optional(),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
 
   // Authentication & Security Settings
