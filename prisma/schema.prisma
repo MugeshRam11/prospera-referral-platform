@@ -200,6 +200,7 @@ model User {
   auditLogs                AuditLog[]
   agencyMemberships        AgencyMember[]
   createdAgencies          Agency[]                  @relation("AgencyCreator")
+  onboardingInvitation     AgencyInvitation?         @relation("InvitationRecipient")
   sentAgencyInvitations    AgencyInvitation[]        @relation("InvitationSender")
   verifiedAgencies         Agency[]                  @relation("AgencyVerifier")
 
@@ -299,11 +300,16 @@ model AgencyMember {
 
 model AgencyInvitation {
   id          String           @id @default(uuid()) @db.Uuid
-  agencyId    String           @map("agency_id") @db.Uuid
-  agency      Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  agencyId    String?          @map("agency_id") @db.Uuid
+  agency      Agency?          @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   email       String           @db.VarChar(255)
   role        AgencyRole       @default(AGENT)
-  inviteToken String           @unique @map("invite_token") @db.VarChar(128)
+  tokenHash   String           @unique @map("token_hash") @db.VarChar(128)
+  purpose     String           @default("AGENCY_MEMBER") @db.VarChar(32)
+  enrollmentHash String?        @unique @map("enrollment_hash") @db.VarChar(64)
+  enrollmentExpiresAt DateTime? @map("enrollment_expires_at") @db.Timestamptz
+  redeemedUser   User?          @relation("InvitationRecipient", fields: [redeemedUserId], references: [id], onDelete: SetNull)
+  redeemedUserId String?        @unique @map("redeemed_user_id") @db.Uuid
   status      InvitationStatus @default(PENDING)
   expiresAt   DateTime         @map("expires_at") @db.Timestamptz
   invitedById String           @map("invited_by_id") @db.Uuid

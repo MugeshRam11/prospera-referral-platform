@@ -1,4 +1,5 @@
 import express, { Express } from 'express';
+import { invitePage } from './modules/auth/invite-page';
 import cors from 'cors';
 import { config } from './config';
 import { apiRouter } from './routes';
@@ -18,6 +19,8 @@ export const createApp = (): Express => {
   // Body parsing middleware
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+
+  app.get('/invite/', invitePage);
 
   // REST API routes versioned under /api/v1
   app.use(config.API_PREFIX, apiRouter);

@@ -84,7 +84,7 @@ export class AgencyController {
         getUserAgent(req)
       );
 
-      res.status(201).json({
+      res.set('Cache-Control', 'no-store').status(201).json({
         success: true,
         data: invitation,
         timestamp: new Date().toISOString(),

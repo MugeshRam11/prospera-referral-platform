@@ -49,7 +49,7 @@ router.patch(
 // Invite an agent to agency
 router.post(
   '/:id/invitations',
-  authorize(allRoles, onboardingStatuses),
+  authorize(allRoles),
   validate(inviteAgentSchema),
   (req, res, next) => controller.inviteAgent(req, res, next)
 );

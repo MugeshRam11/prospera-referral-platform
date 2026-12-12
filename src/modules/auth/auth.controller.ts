@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
+import { enrollmentFromCookie, enrollmentCookie, registerEnrolled } from './enrollment';
+import { config } from '../../config';
 import { AuthService } from './auth.service';
 import { ApiResponse } from '../../types';
 
@@ -11,7 +13,9 @@ export class AuthController {
 
   register = async (req: Request, res: Response<ApiResponse>, next: NextFunction): Promise<void> => {
     try {
-      const result = await this.authService.register(req.body, req.ip);
+      const result = await registerEnrolled(enrollmentFromCookie(req.headers.cookie), req.body, req.ip);
+      res.clearCookie(enrollmentCookie, { path: config.API_PREFIX + '/auth/register' });
+      res.set('Cache-Control', 'no-store');
       res.status(201).json({
         success: true,
         data: result,

@@ -1,4 +1,4 @@
-import { User, Session, OtpChallenge, Role, AccountStatus, OtpPurpose } from '@prisma/client';
+import { Prisma, User, Session, OtpChallenge, Role, AccountStatus, OtpPurpose } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import crypto from 'crypto';
 
@@ -52,16 +52,18 @@ export interface IAuthRepository {
 }
 
 export class PrismaAuthRepository implements IAuthRepository {
+  constructor(private readonly db: Prisma.TransactionClient = prisma) {}
+
   async findUserByEmail(email: string): Promise<User | null> {
-    return prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    return this.db.user.findUnique({ where: { email: email.toLowerCase() } });
   }
 
   async findUserById(id: string): Promise<User | null> {
-    return prisma.user.findUnique({ where: { id } });
+    return this.db.user.findUnique({ where: { id } });
   }
 
   async createUser(data: UserCreateInput): Promise<User> {
-    return prisma.user.create({
+    return this.db.user.create({
       data: {
         ...data,
         email: data.email.toLowerCase(),
@@ -70,11 +72,11 @@ export class PrismaAuthRepository implements IAuthRepository {
   }
 
   async updateUser(id: string, data: Partial<User>): Promise<User> {
-    return prisma.user.update({ where: { id }, data });
+    return this.db.user.update({ where: { id }, data });
   }
 
   async createOtpChallenge(data: OtpCreateInput): Promise<OtpChallenge> {
-    return prisma.otpChallenge.create({
+    return this.db.otpChallenge.create({
       data: {
         ...data,
         email: data.email.toLowerCase(),
@@ -83,21 +85,21 @@ export class PrismaAuthRepository implements IAuthRepository {
   }
 
   async findLatestOtpChallenge(email: string, purpose: OtpPurpose): Promise<OtpChallenge | null> {
-    return prisma.otpChallenge.findFirst({
+    return this.db.otpChallenge.findFirst({
       where: { email: email.toLowerCase(), purpose },
       orderBy: { createdAt: 'desc' },
     });
   }
 
   async updateOtpChallenge(id: string, data: Partial<OtpChallenge>): Promise<OtpChallenge> {
-    return prisma.otpChallenge.update({ where: { id }, data });
+    return this.db.otpChallenge.update({ where: { id }, data });
   }
 
   /**
    * Atomic increment for OTP attempts to prevent concurrency race conditions (SEC-03)
    */
   async incrementOtpAttempts(id: string): Promise<{ attemptsCount: number; maxAttempts: number; isConsumed: boolean }> {
-    const updated = await prisma.otpChallenge.update({
+    const updated = await this.db.otpChallenge.update({
       where: { id },
       data: { attemptsCount: { increment: 1 } },
     });
@@ -113,7 +115,7 @@ export class PrismaAuthRepository implements IAuthRepository {
    * Enforces single-use verification under concurrent requests.
    */
   async consumeOtpChallenge(id: string): Promise<boolean> {
-    const res = await prisma.otpChallenge.updateMany({
+    const res = await this.db.otpChallenge.updateMany({
       where: { id, consumedAt: null },
       data: { consumedAt: new Date() },
     });
@@ -124,7 +126,7 @@ export class PrismaAuthRepository implements IAuthRepository {
    * Invalidate prior active unconsumed OTP challenges when issuing a replacement (SEC-04)
    */
   async invalidateActiveOtpChallenges(email: string, purpose: OtpPurpose): Promise<number> {
-    const res = await prisma.otpChallenge.updateMany({
+    const res = await this.db.otpChallenge.updateMany({
       where: { email: email.toLowerCase(), purpose, consumedAt: null },
       data: { consumedAt: new Date() },
     });
@@ -132,29 +134,29 @@ export class PrismaAuthRepository implements IAuthRepository {
   }
 
   async createSession(data: SessionCreateInput): Promise<Session> {
-    return prisma.session.create({ data });
+    return this.db.session.create({ data });
   }
 
   async findSessionByTokenHash(tokenHash: string): Promise<(Session & { user: User }) | null> {
-    return prisma.session.findUnique({
+    return this.db.session.findUnique({
       where: { tokenHash },
       include: { user: true },
     });
   }
 
   async updateSession(id: string, data: Partial<Session>): Promise<Session> {
-    return prisma.session.update({ where: { id }, data });
+    return this.db.session.update({ where: { id }, data });
   }
 
   async revokeSession(id: string): Promise<Session> {
-    return prisma.session.update({
+    return this.db.session.update({
       where: { id },
       data: { revokedAt: new Date() },
     });
   }
 
   async revokeAllUserSessions(userId: string): Promise<number> {
-    const result = await prisma.session.updateMany({
+    const result = await this.db.session.updateMany({
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });

@@ -1,4 +1,5 @@
-import crypto from 'crypto';
+import { issueInvitation, digest } from '../auth/enrollment';
+import { AppError } from '../auth/auth.service';
 import { prisma } from '../../lib/prisma';
 import { createAuditLog } from '../../lib/audit';
 import { AgencyRole, AgencyStatus, AgentType } from '../../types';
@@ -33,12 +34,11 @@ export class AgencyService {
               },
             },
             invitations: {
-              where: { status: 'PENDING' },
+              where: { status: 'PENDING', expiresAt: { gt: new Date() } },
               select: {
                 id: true,
                 email: true,
                 role: true,
-                inviteToken: true,
                 expiresAt: true,
                 createdAt: true,
               },
@@ -132,6 +132,11 @@ export class AgencyService {
 
     // Atomic transaction: Agency + Owner Member + User Profile update
     const result = await prisma.$transaction(async (tx) => {
+      const origin = await tx.agencyInvitation.findUnique({ where: { redeemedUserId: userId } });
+      if (origin) await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      if (origin && (origin.purpose !== 'AGENCY_OWNER' || await tx.agencyMember.findFirst({ where: { userId } }))) {
+        throw new AppError(403, 'Agency owner invitation required');
+      }
       const agency = await tx.agency.create({
         data: {
           name: input.name,
@@ -254,32 +259,14 @@ export class AgencyService {
     userAgent?: string
   ) {
     const membership = await prisma.agencyMember.findFirst({
-      where: {
-        agencyId,
-        userId,
-        role: { in: [AgencyRole.AGENCY_OWNER, AgencyRole.AGENCY_ADMIN] },
-      },
+      where: { agencyId, userId, status: 'ACTIVE', role: { in: [AgencyRole.AGENCY_OWNER, AgencyRole.AGENCY_ADMIN] } },
     });
-
-    if (!membership) {
-      throw new Error('Unauthorized: Only agency owners and admins can issue invitations');
+    if (!membership || (membership.role !== AgencyRole.AGENCY_OWNER && input.role !== AgencyRole.AGENT)) {
+      throw new AppError(403, 'Invitation outside delegated agency authority');
     }
-
-    // Generate secure 16-byte random token
-    const inviteToken = `INV-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-
-    const invitation = await prisma.agencyInvitation.create({
-      data: {
-        agencyId,
-        email: input.email.toLowerCase().trim(),
-        role: input.role || AgencyRole.AGENT,
-        inviteToken,
-        expiresAt,
-        invitedById: userId,
-      },
+    const invitation = await issueInvitation(userId, input.email, {
+      purpose: 'AGENCY_MEMBER', agencyId, role: input.role,
     });
-
     await createAuditLog({
       actorUserId: userId,
       action: 'AGENCY_AGENT_INVITED',
@@ -299,6 +286,7 @@ export class AgencyService {
       email: invitation.email,
       role: invitation.role,
       inviteToken: invitation.inviteToken,
+      inviteUrl: invitation.inviteUrl,
       expiresAt: invitation.expiresAt,
     };
   }
@@ -307,64 +295,26 @@ export class AgencyService {
    * Joins an agency using an invitation token.
    */
   public async joinAgency(userId: string, inviteToken: string, ipAddress?: string, userAgent?: string) {
-    const invitation = await prisma.agencyInvitation.findFirst({
-      where: {
-        inviteToken: inviteToken.trim(),
-        status: 'PENDING',
-      },
-      include: {
-        agency: true,
-      },
-    });
-
-    if (!invitation) {
-      throw new Error('Invalid or expired invitation token');
-    }
-
-    if (new Date() > invitation.expiresAt) {
-      await prisma.agencyInvitation.update({
-        where: { id: invitation.id },
-        data: { status: 'EXPIRED' },
+    const { result, invitation } = await prisma.$transaction(async tx => {
+      const invitation = await tx.agencyInvitation.findUnique({
+        where: { tokenHash: digest(inviteToken.trim()) }, include: { agency: true },
       });
-      throw new Error('This invitation has expired');
-    }
-
-    // Assert user is not already a member
-    const existingMembership = await prisma.agencyMember.findFirst({
-      where: {
-        agencyId: invitation.agencyId,
-        userId,
-      },
-    });
-
-    if (existingMembership) {
-      throw new Error('You are already a member of this agency');
-    }
-
-    const result = await prisma.$transaction(async (tx) => {
-      const member = await tx.agencyMember.create({
-        data: {
-          agencyId: invitation.agencyId,
-          userId,
-          role: invitation.role,
-          status: 'ACTIVE',
-        },
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!invitation?.agency || !invitation.agencyId || !user?.emailVerifiedAt ||
+          invitation.email.toLowerCase() !== user.email.toLowerCase()) {
+        throw new AppError(403, 'Invitation unavailable for this account');
+      }
+      const claimed = await tx.agencyInvitation.updateMany({
+        where: { id: invitation.id, status: 'PENDING', expiresAt: { gt: new Date() } },
+        data: { status: 'ACCEPTED', enrollmentHash: null, enrollmentExpiresAt: null },
       });
-
-      await tx.agencyInvitation.update({
-        where: { id: invitation.id },
-        data: { status: 'ACCEPTED' },
-      });
-
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          agentType: AgentType.AGENCY_MEMBER,
-          companyName: invitation.agency.name,
-        },
-      });
-
-      return member;
+      if (!claimed.count) throw new AppError(403, 'Invitation unavailable');
+      await tx.user.update({ where: { id: userId }, data: { agentType: AgentType.AGENCY_MEMBER, companyName: invitation.agency.name } });
+      if (await tx.agencyMember.findFirst({ where: { userId } })) throw new AppError(409, 'An agency membership already exists');
+      const result = await tx.agencyMember.create({ data: {
+        agencyId: invitation.agencyId, userId, role: invitation.role,
+      } });
+      return { result, invitation: { ...invitation, agency: invitation.agency } };
     });
 
     await createAuditLog({

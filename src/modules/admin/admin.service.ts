@@ -1,3 +1,4 @@
+import { AppError } from '../auth/auth.service';
 import { prisma } from '../../lib/prisma';
 import { createAuditLog } from '../../lib/audit';
 import { maskIban } from '../../lib/encryption';
@@ -323,6 +324,10 @@ export class AdminService {
       throw new Error('Agent not found');
     }
 
+    if (!existing.emailVerifiedAt && (newStatus === AccountStatus.ACTIVE || newStatus === AccountStatus.PENDING_APPROVAL)
+      && await prisma.agencyInvitation.findUnique({ where: { redeemedUserId: agentId } })) {
+      throw new AppError(409, 'Invited user must verify their email first');
+    }
     const updated = await prisma.user.update({
       where: { id: agentId },
       data: {
