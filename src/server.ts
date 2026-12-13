@@ -1,6 +1,9 @@
 import { app } from './app';
 import { config } from './config';
 
+import { validateDeliveryConfig } from './modules/auth/otp.delivery';
+
+validateDeliveryConfig();
 const server = app.listen(config.PORT, config.HOST, () => {
   console.log(`Prospera Referral API server running on ${config.HOST}:${config.PORT}`);
   console.log(`Environment: ${config.NODE_ENV}`);

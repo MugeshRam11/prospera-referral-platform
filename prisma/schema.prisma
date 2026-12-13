@@ -60,6 +60,7 @@ enum AccountStatus {
 }
 
 enum OtpPurpose {
+  CONTACT_CHANGE
   SIGNUP_VERIFICATION
   LOGIN_2FA
   PASSWORD_RESET
@@ -179,6 +180,8 @@ model User {
 
   companyName          String?       @map("company_name") @db.VarChar(255)
   referralCode         String?       @unique @map("referral_code") @db.VarChar(50)
+  phoneVerifiedAt      DateTime?     @map("phone_verified_at") @db.Timestamptz
+  lastMfaStep          Int?       @map("last_mfa_step")
   emailVerifiedAt      DateTime?     @map("email_verified_at") @db.Timestamptz
   kycVerifiedAt        DateTime?     @map("kyc_verified_at") @db.Timestamptz
   deletionRequestedAt  DateTime?     @map("deletion_requested_at") @db.Timestamptz
@@ -229,6 +232,7 @@ model Session {
   ipAddress    String?   @map("ip_address") @db.VarChar(45)
   userAgent    String?   @map("user_agent") @db.VarChar(512)
   expiresAt    DateTime  @map("expires_at") @db.Timestamptz
+  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz
   lastActiveAt DateTime  @default(now()) @map("last_active_at") @db.Timestamptz
   revokedAt    DateTime? @map("revoked_at") @db.Timestamptz
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
@@ -237,11 +241,27 @@ model Session {
   @@map("sessions")
 }
 
+model AuthRequestBucket {
+  key String @id @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  hits Int
+
+  @@index([expiresAt])
+  @@map("auth_request_buckets")
+}
+
 model OtpChallenge {
   id            String     @id @default(uuid()) @db.Uuid
   userId        String?    @map("user_id") @db.Uuid
   user          User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   email         String     @db.VarChar(255)
+  channel       String     @default("EMAIL") @db.VarChar(8)
+  invitationId  String?    @map("invitation_id") @db.Uuid
+  enrollmentHash String?   @map("enrollment_hash") @db.VarChar(64)
+  destinationHash String?  @map("destination_hash") @db.VarChar(64)
+  deliveryState String     @default("LEGACY") @map("delivery_state") @db.VarChar(16)
+  providerId    String?    @map("provider_id") @db.VarChar(255)
+  verifiedAt    DateTime?  @map("verified_at") @db.Timestamptz
   codeHash      String     @map("code_hash") @db.VarChar(255)
   purpose       OtpPurpose
   attemptsCount Int        @default(0) @map("attempts_count")
@@ -252,6 +272,13 @@ model OtpChallenge {
   createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([email, purpose, consumedAt, expiresAt])
+  @@index([invitationId, channel, createdAt])
+  @@index([destinationHash, channel, createdAt])
+  @@index([ipAddress, channel, createdAt])
+  @@index([enrollmentHash, channel, createdAt])
+  @@index([userId, channel, createdAt])
+  @@index([channel, createdAt])
+  @@index([providerId])
   @@map("otp_challenges")
 }
 

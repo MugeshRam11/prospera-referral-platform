@@ -120,6 +120,7 @@ export class ProfileService {
       companyName: user.companyName,
       referralCode: user.referralCode,
       emailVerifiedAt: user.emailVerifiedAt,
+      phoneVerifiedAt: user.phoneVerifiedAt,
       kycVerifiedAt: user.kycVerifiedAt,
       deletionRequestedAt: user.deletionRequestedAt,
       createdAt: user.createdAt,
@@ -159,7 +160,7 @@ export class ProfileService {
       where: { id: userId },
       data: {
         ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.phone !== undefined && input.phone !== existing.phone ? { phone: input.phone, phoneVerifiedAt: null } : {}),
         ...(input.whatsapp !== undefined ? { whatsapp: input.whatsapp } : {}),
         ...(input.brn !== undefined ? { brn: input.brn } : {}),
         ...(input.nationality !== undefined ? { nationality: input.nationality } : {}),
