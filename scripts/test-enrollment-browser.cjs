@@ -7,6 +7,7 @@ async function main() {
   if (new URL(process.env.DATABASE_URL).pathname !== '/prospera_test') {
     throw Error('Browser test requires the isolated prospera_test database');
   }
+  process.env.CLIENT_BETA = 'true';
   const { prisma } = require('../dist/lib/prisma');
   const { app } = require('../dist/app');
   const { issueInvitation } = require('../dist/modules/auth/enrollment');

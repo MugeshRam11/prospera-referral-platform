@@ -20,7 +20,7 @@ const router = Router();
 router.use('/quotations', quotationRouter);
 
 if (process.env.CLIENT_BETA === 'true') {
-  router.use(['/auth/register', '/auth/verify-otp', '/auth/resend-otp'], (_req, res) => {
+  router.use(['/auth/verify-otp', '/auth/resend-otp'], (_req, res) => {
     res.status(403).json({ success: false, error: { message: 'Access is by invitation. Use your assigned review account.' } });
   });
   router.use(['/integrations', '/legal/accept'], (req, res, next) => {
