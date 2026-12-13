@@ -3,6 +3,11 @@ import { RequestHandler } from 'express';
 // Single-process deployment. Clear stale keys even if an IP never returns.
 const buckets = new Map<string, number>();
 let resetAt = 0;
+export function resetAuthRateLimit() {
+  buckets.clear();
+  resetAt = 0;
+}
+
 export const authRateLimit: RequestHandler = (req, res, next) => {
   const now = Date.now();
   if (now >= resetAt) {

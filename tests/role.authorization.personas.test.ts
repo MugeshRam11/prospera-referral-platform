@@ -11,6 +11,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
+import { resetAuthRateLimit } from '../src/middleware/authRateLimit';
 import { app } from '../src/app';
 import { Role, AccountStatus, AgentType, AgencyRole, AgencyStatus, LeadStatus, Agency } from '@prisma/client';
 import { getAuthRepository, InMemoryAuthRepository } from '../src/modules/auth/auth.repository';
@@ -139,7 +140,7 @@ describe('Role-Based Authorization & Persona Isolation Test Suite', () => {
 
     const loginRes = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email, password: validPassword });
+      .send({ email, password: validPassword }).expect(200);
 
     return {
       userId: user.id,
@@ -150,6 +151,7 @@ describe('Role-Based Authorization & Persona Isolation Test Suite', () => {
   beforeEach(async () => {
     authRepo = getAuthRepository() as InMemoryAuthRepository;
     referralRepo = getReferralRepository() as InMemoryReferralRepository;
+    resetAuthRateLimit();
     authRepo.clearAll();
     referralRepo.clearAll();
 
