@@ -161,7 +161,7 @@ describe('PrismaAuthRepository (Isolated Mocked Delegate Tests - SEC-07)', () =>
 
       expect(prismaMock.otpChallenge.updateMany).toHaveBeenCalledWith({
         where: {
-          email: 'user@test.com',
+          email: 'user@test.com', invitationId: null,
           purpose: OtpPurpose.SIGNUP_VERIFICATION,
           consumedAt: null,
         },
@@ -178,7 +178,7 @@ describe('PrismaAuthRepository (Isolated Mocked Delegate Tests - SEC-07)', () =>
       await repository.findLatestOtpChallenge('user@test.com', OtpPurpose.SIGNUP_VERIFICATION);
 
       expect(prismaMock.otpChallenge.findFirst).toHaveBeenCalledWith({
-        where: { email: 'user@test.com', purpose: OtpPurpose.SIGNUP_VERIFICATION },
+        where: { email: 'user@test.com', invitationId: null, purpose: OtpPurpose.SIGNUP_VERIFICATION },
         orderBy: { createdAt: 'desc' },
       });
     });

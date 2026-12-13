@@ -146,11 +146,12 @@ export class ApiClient {
 
   public static async login(
     email: string,
-    password: string
+    password: string,
+    mfaCode?: string
   ): Promise<{ user: UserSummary; token: string }> {
     const data = await this.request<{ sessionToken: string; user: UserSummary }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, mfaCode }),
     });
 
     if (!data || !data.sessionToken) {

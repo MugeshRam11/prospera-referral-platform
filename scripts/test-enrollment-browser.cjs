@@ -8,6 +8,9 @@ async function main() {
     throw Error('Browser test requires the isolated prospera_test database');
   }
   process.env.CLIENT_BETA = 'true';
+  process.env.OTP_TRANSPORT = 'local';
+  process.env.OTP_SMS_COUNTRIES = 'AE';
+  const { testInbox } = require('../dist/modules/auth/otp.delivery');
   const { prisma } = require('../dist/lib/prisma');
   const { app } = require('../dist/app');
   const { issueInvitation } = require('../dist/modules/auth/enrollment');
@@ -37,16 +40,36 @@ async function main() {
     await page.reload();
     await page.getByLabel('Full name').fill('Invited partner');
     await page.getByLabel('Account type').selectOption('AGENCY_OWNER');
-    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByRole('button', { name: 'Send email code' }).click();
+    await page.getByLabel('Email code').waitFor();
+    await page.getByLabel('Email code').fill(testInbox.get(email));
+    await page.getByRole('button', { name: 'Verify email' }).click();
+    await page.setViewportSize({ width: 375, height: 812 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByLabel('Mobile', { exact: true }).fill('+971 50 123 4567');
+    await page.getByRole('button', { name: 'Send mobile code' }).click();
+    await page.getByLabel('Mobile code').waitFor();
+    await page.getByLabel('Mobile code').fill(testInbox.get('+971501234567'));
+    await page.getByLabel('Mobile code').press('Enter');
+    await page.getByText('Verified', { exact: true }).nth(1).waitFor();
+    await page.reload();
+    await page.getByLabel('Full name').fill('Invited partner');
+    await page.getByLabel('Account type').selectOption('AGENCY_OWNER');
     await page.getByLabel('Password', { exact: true }).fill('BrowserTest123!');
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.getByText('Account created.', { exact: false }).waitFor();
-    assert.equal(await prisma.user.count({ where: { email, accountStatus: 'PENDING_VERIFICATION' } }), 1);
+    assert.equal(await prisma.user.count({ where: { email, accountStatus: 'PENDING_APPROVAL', phoneVerifiedAt: { not: null }, emailVerifiedAt: { not: null } } }), 1);
     assert.ok(urls.every(url => !url.split('#')[0].includes(invitation.inviteToken)));
     console.log('Browser enrollment passed: gated form, exchange, URL cleanup, refresh and account creation.');
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
+    if (inviteId) {
+      const rows = await prisma.otpChallenge.findMany({ where: { invitationId: inviteId } });
+      await prisma.auditLog.deleteMany({ where: { entityType: 'OTP', entityId: { in: rows.map(row => row.id) } } });
+      await prisma.otpChallenge.deleteMany({ where: { invitationId: inviteId } });
+    }
     if (inviteId) await prisma.agencyInvitation.deleteMany({ where: { id: inviteId } });
     await prisma.user.deleteMany({ where: { email: { startsWith: prefix } } });
     await prisma.$disconnect();

@@ -73,6 +73,7 @@ interface MockPrismaClient {
     findMany: MockFn;
   };
   service: {
+    findMany: MockFn;
     findUnique: MockFn;
   };
   user: {
