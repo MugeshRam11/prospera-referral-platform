@@ -50,6 +50,25 @@ export default function AdminUsersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [issuing, setIssuing] = useState(false);
+  const [partnerLink, setPartnerLink] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const issuePartnerLink = async () => {
+    setIssuing(true);
+    setCopied(false);
+    try {
+      const result = await ApiClient.request<{ inviteUrl: string }>('/invitations', {
+        method: 'POST', body: JSON.stringify({ purpose: 'PARTNER_CHOICE' }),
+      });
+      setPartnerLink(result.inviteUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create an invitation.');
+    } finally {
+      setIssuing(false);
+    }
+  };
+
   // Filters state
   const [search, setSearch] = useState('');
   const [selectedRole, setSelectedRole] = useState<string>('ALL');
@@ -369,6 +388,10 @@ export default function AdminUsersPage() {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            <button onClick={issuePartnerLink} disabled={issuing || !!partnerLink}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-700 text-white disabled:opacity-50">
+              {issuing ? 'Creating link...' : 'Create onboarding link'}
+            </button>
             <button
               onClick={() => setIsInviteModalOpen(true)}
               className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center gap-1.5 transition-colors border border-slate-200"
@@ -385,6 +408,25 @@ export default function AdminUsersPage() {
             </button>
           </div>
         </div>
+
+        {partnerLink && (
+          <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm">
+            <p>Anyone with this link can create one freelancer or agency owner account. It expires in seven days.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <input readOnly aria-label="Private onboarding link" value={partnerLink}
+                onFocus={event => event.target.select()} className="min-w-0 flex-1 rounded border p-2" />
+              <button className="font-semibold text-blue-700" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(partnerLink);
+                  setCopied(true);
+                } catch {
+                  setError('Select the link and copy it manually.');
+                }
+              }}>{copied ? 'Copied' : 'Copy link'}</button>
+              <button onClick={() => setPartnerLink('')}>Dismiss</button>
+            </div>
+          </div>
+        )}
 
         {/* Search & Filters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">

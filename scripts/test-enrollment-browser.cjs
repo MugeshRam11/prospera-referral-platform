@@ -17,10 +17,12 @@ async function main() {
   const prefix = randomUUID();
   const email = prefix + '@example.test';
   let browser;
+  let inviteId;
   try {
     const admin = await prisma.user.create({ data: { email: prefix + '+admin@example.test',
       fullName: 'Test issuer', passwordHash: 'fixture', role: 'ADMIN', accountStatus: 'ACTIVE' } });
-    const invitation = await issueInvitation(admin.id, email, { purpose: 'FREELANCER' });
+    const invitation = await issueInvitation(admin.id, null, { purpose: 'PARTNER_CHOICE' });
+    inviteId = invitation.id;
     browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge', headless: true });
     const page = await browser.newPage();
     const urls = [];
@@ -34,7 +36,8 @@ async function main() {
     assert.equal(new URL(page.url()).hash, '');
     await page.reload();
     await page.getByLabel('Full name').fill('Invited partner');
-    assert.equal(await page.getByLabel('Email').inputValue(), email);
+    await page.getByLabel('Account type').selectOption('AGENCY_OWNER');
+    await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password', { exact: true }).fill('BrowserTest123!');
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.getByText('Account created.', { exact: false }).waitFor();
@@ -44,7 +47,7 @@ async function main() {
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
-    await prisma.agencyInvitation.deleteMany({ where: { email } });
+    if (inviteId) await prisma.agencyInvitation.deleteMany({ where: { id: inviteId } });
     await prisma.user.deleteMany({ where: { email: { startsWith: prefix } } });
     await prisma.$disconnect();
   }

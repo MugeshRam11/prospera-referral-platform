@@ -21,10 +21,15 @@ invitationRouter.post('/exchange', authRateLimit, validateBody(z.object({
   res.status(204).end();
 });
 invitationRouter.use(authenticate, authorize(Role.ADMIN));
-invitationRouter.post('/', validateBody(z.object({
-  email: z.string().email().max(255), purpose: z.enum(['FREELANCER','AGENCY_OWNER']),
-}).strict()), async (req, res) => {
-  const data = await issueInvitation(req.user!.id, req.body.email, { purpose: req.body.purpose });
+const issueSchema = z.union([
+  z.object({ purpose: z.literal('PARTNER_CHOICE') }).strict(),
+  z.object({ email: z.string().email().max(255), purpose: z.enum(['FREELANCER', 'AGENCY_OWNER']) }).strict(),
+]);
+invitationRouter.post('/', validateBody(issueSchema), async (req, res) => {
+  if (req.body.purpose === 'PARTNER_CHOICE' && !config.ONBOARDING_ORIGIN) {
+    throw new AppError(503, 'Configure the onboarding origin before creating links');
+  }
+  const data = await issueInvitation(req.user!.id, req.body.email ?? null, { purpose: req.body.purpose });
   res.status(201).json({ success: true, data });
 });
 invitationRouter.get('/', async (_req, res) => {

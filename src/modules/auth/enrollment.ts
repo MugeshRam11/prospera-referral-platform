@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { AgencyRole, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { config } from '../../config';
 import { AuthService, AppError } from './auth.service';
@@ -22,19 +22,19 @@ export const invitationInfo = {
 
 type InvitationTarget =
   | { purpose: 'FREELANCER' | 'AGENCY_OWNER' }
-  | { purpose: 'AGENCY_MEMBER'; agencyId: string; role: AgencyRole };
+  | { purpose: 'PARTNER_CHOICE' };
 
-export async function issueInvitation(actor: string, email: string, target: InvitationTarget) {
+export async function issueInvitation(actor: string, email: string | null, target: InvitationTarget) {
   const token = secret();
   const invitation = await prisma.agencyInvitation.create({
     data: {
-      ...target, invitedById: actor, email: email.toLowerCase().trim(), tokenHash: digest(token),
+      ...target, invitedById: actor, email: email?.toLowerCase().trim() ?? null, tokenHash: digest(token),
       expiresAt: new Date(Date.now() + 7 * 86400000),
     },
     select: invitationInfo,
   });
   return { ...invitation, inviteToken: token,
-    inviteUrl: config.ONBOARDING_ORIGIN && config.ONBOARDING_ORIGIN + '/invite/#' + token };
+    inviteUrl: invitationUrl(token) };
 }
 
 export async function exchangeInvitation(token: string) {
@@ -59,11 +59,22 @@ export async function registerEnrolled(session: string, input: RegisterInput, ip
   return prisma.$transaction(async tx => {
     const enrollmentHash = digest(session);
     const invitation = await tx.agencyInvitation.findUnique({ where: { enrollmentHash } });
-    if (!invitation || invitation.email.toLowerCase() !== input.email) throw unavailable();
+    if (!invitation) throw unavailable();
+    const chooseType = invitation.purpose === 'PARTNER_CHOICE';
+    if (chooseType) {
+      if (invitation.agencyId || invitation.email !== null) throw unavailable();
+      if (!input.accountType) throw new AppError(400, 'Choose an account type');
+    } else {
+      if (invitation.email?.toLowerCase() !== input.email) throw unavailable();
+      if (input.accountType && input.accountType !== invitation.purpose) throw unavailable();
+    }
     const claimed = await tx.agencyInvitation.updateMany({
       where: { id: invitation.id, enrollmentHash, status: 'PENDING',
         expiresAt: { gt: now }, enrollmentExpiresAt: { gt: now } },
-      data: { status: 'ACCEPTED', enrollmentHash: null, enrollmentExpiresAt: null },
+      data: {
+        status: 'ACCEPTED', enrollmentHash: null, enrollmentExpiresAt: null,
+        ...(chooseType && { email: input.email, purpose: input.accountType }),
+      },
     });
     if (!claimed.count) throw unavailable();
     const auth = new AuthService(new PrismaAuthRepository(tx));

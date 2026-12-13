@@ -49,6 +49,7 @@ export async function queueReferral(tx: Tx, lead: Lead, event: ReferralEvent) {
 }
 
 export async function queueInvitation(tx: Tx, invite: AgencyInvitation) {
+  if (!invite.email) throw new Error('Agency invitations require a recipient');
   await tx.notificationLog.create({ data: {
     eventKey: invite.id + '/invitation', entityId: invite.id, recipientEmail: invite.email,
     templateName: 'invitation', subject: subjects.invitation, status: 'PENDING',

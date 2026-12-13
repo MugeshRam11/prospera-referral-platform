@@ -14,13 +14,13 @@ Set `ONBOARDING_ORIGIN` to the exact authorized origin serving both the page and
 
 | Route under /api/v1 | Contract |
 | --- | --- |
-| POST /invitations | Active platform admin. Supply email and purpose (FREELANCER or AGENCY_OWNER). Returns 201 with inviteUrl when configured. |
+| POST /invitations | Active platform admin. Send {"purpose":"PARTNER_CHOICE"} for a single-use link without a predetermined email or type. For bound links supply email and purpose (FREELANCER or AGENCY_OWNER). Returns 201 with inviteUrl when configured. |
 | GET /invitations | Active platform admin. Latest 200 invitations, including effective expiry and status. |
 | DELETE /invitations/:id | Active platform admin. Revokes a pending invitation and its enrollment session. |
 | POST /agency/:id/invitations | Active owner or admin within that agency. Owners may delegate agency admin or agent membership. Agency admins may invite agents. |
 | POST /invitations/exchange | JSON body containing token. Sets an HttpOnly SameSite=Strict enrollment cookie, valid for 15 minutes. Another exchange rotates the cookie. |
-| GET /auth/register/context | Returns bound email and intended account type for a valid enrollment cookie. |
-| POST /auth/register | Existing registration payload plus enrollment cookie. Atomically consumes invitation, creates pending partner, stores email OTP challenge, and attaches invited agency membership. |
+| GET /auth/register/context | Returns email and purpose. PARTNER_CHOICE returns a null email. |
+| POST /auth/register | Existing registration payload plus enrollment cookie. PARTNER_CHOICE requires accountType FREELANCER or AGENCY_OWNER and binds the submitted email and type atomically. Atomically consumes invitation, creates pending partner, stores email OTP challenge, and attaches invited agency membership. |
 | POST /agency/join | Existing account path. Requires matching verified email and valid agency invitation. Shares the single-use claim with registration. |
 
 The /invite/ page receives the token in a URL fragment, clears it before exchange, and restores the form on reload using the cookie. The server rejects missing, expired, revoked, used or email-mismatched enrollment. Invitations expire after seven days. Auth, OTP and exchange routes share a single-process IP limit of 120 requests per minute. Configure the ingress for the intended proxy topology before a shared-host rollout. Existing login throttles also apply.
@@ -38,3 +38,9 @@ Phase A baseline: after Prisma Client generation, 98 unit tests passed. Phase B:
 The beta port is based on 0c0410d. All 139 entries in the December 12 VPS source manifest match that release after line-ending normalization. The dedicated onboarding origin is `https://onboarding.betareferral.prosperaglobal.ae`. Set ONBOARDING_ORIGIN on the beta API and notification worker. Existing agency invitation mail is queued transactionally. New agency tokens can be reconstructed by the worker using a purpose-specific HMAC over the invitation UUID and the server secret. Legacy tokens continue to validate by hash. Reissue a pending legacy invitation if a queued email has not yet been delivered.
 
 For cutover, use the beta deployment identity and its database migration credentials. Verify a restorable backup, coordinate the API, web and notification worker release with the column rename, and preserve the existing frontend build-time API origin. Route the new TLS hostname to the beta API for /invite/ and the required enrollment endpoints. Verify the TLS certificate and negative registration checks on both the original beta API and the new origin before issuing a recipient link.
+
+## Partner choice
+
+In Admin > Users, select Create onboarding link. Copy the private URL before dismissing it. Each new account needs its own link. Opening it rotates the temporary session. Only successful registration consumes it. Agency membership requires an agency invitation.
+
+Migration 20261213000000_partner_choice allows null email exclusively for unredeemed partner-choice invitations with no agency. The beta still blocks OTP verification and resend routes. Account creation ends in pending verification.

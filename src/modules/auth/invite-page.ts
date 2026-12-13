@@ -13,12 +13,19 @@ export const invitePage: RequestHandler = (_req, res) => {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prospera invitation</title><style nonce="${nonce}">
 body{font:1rem/1.5 system-ui;color:#163329;background:#f6f8f6;margin:0}
-main{max-width:26rem;margin:8vh auto;padding:1.5rem}label{display:block;margin:1rem 0}
-input,button{box-sizing:border-box;width:100%;padding:.7rem;font:inherit}
+main{max-width:26rem;margin:8vh auto;padding:1.5rem}[hidden]{display:none}label{display:block;margin:1rem 0}
+input,select,button{box-sizing:border-box;width:100%;padding:.7rem;font:inherit}
 button{background:#184d39;color:white;border:0;border-radius:.3rem}
 </style></head><body><main><p>Prospera</p><h1>Accept your invitation</h1>
-<p role="status" id="status">Checking invitation?</p>
-<form hidden><label>Full name<input required name="fullName" minlength="2" autocomplete="name"></label>
+<p role="status" id="status">Checking invitation...</p>
+<form hidden>
+<label id="choice" hidden>Account type
+<select name="accountType" required disabled>
+<option value="">Choose an account type</option>
+<option value="FREELANCER">Independent freelancer</option>
+<option value="AGENCY_OWNER">Agency owner</option>
+</select></label>
+<label>Full name<input required name="fullName" minlength="2" autocomplete="name"></label>
 <label>Email<input required type="email" name="email" readonly autocomplete="email"></label>
 <label>Password<input required type="password" name="password" minlength="8" autocomplete="new-password"></label>
 <p>Use at least eight characters, including uppercase, lowercase, a number and a special character.</p>
@@ -34,9 +41,15 @@ async function openInvite() {
   }
   const context = await fetch(api + '/auth/register/context');
   if (!context.ok) throw Error('Open your private invitation link to continue.');
-  const {email} = await context.json();
-  form.elements.email.value = email;
-  statusText.textContent = 'Create your account using the invited email address.';
+  const {email, purpose} = await context.json();
+  const chooseType = purpose === 'PARTNER_CHOICE';
+  document.querySelector('#choice').hidden = !chooseType;
+  form.elements.accountType.disabled = !chooseType;
+  form.elements.email.readOnly = !chooseType;
+  form.elements.email.value = email || '';
+  statusText.textContent = chooseType
+    ? 'Choose your account type and enter your details.'
+    : 'Create your account using the invited email address.';
   form.hidden = false;
 }
 openInvite().catch(e => statusText.textContent = e.message);

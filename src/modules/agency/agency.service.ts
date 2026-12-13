@@ -342,7 +342,7 @@ export class AgencyService {
       });
       const user = await tx.user.findUnique({ where: { id: userId } });
       if (!invitation?.agency || !invitation.agencyId || !user?.emailVerifiedAt ||
-          invitation.email.toLowerCase() !== user.email.toLowerCase()) {
+          invitation.email?.toLowerCase() !== user.email.toLowerCase()) {
         throw new AppError(403, 'Invitation unavailable for this account');
       }
       const claimed = await tx.agencyInvitation.updateMany({

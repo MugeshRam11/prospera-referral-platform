@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { OtpPurpose } from '@prisma/client';
 
 export const registerSchema = z.object({
+  accountType: z.enum(['FREELANCER', 'AGENCY_OWNER']).optional(),
   email: z
     .string()
     .email('Invalid email address format')

@@ -1,3 +1,4 @@
+import { config } from '../../src/config';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,7 @@ describe('Private enrollment HTTP contract with PostgreSQL', () => {
   beforeAll(async () => {
     setAuthRepository(new PrismaAuthRepository());
     for (const [role, token] of [['ADMIN', adminToken], ['REFERRAL_PARTNER', partnerToken]] as const) {
-      const user = await prisma.user.create({ data: { email: email(role), fullName: role, passwordHash: 'fixture',
+      const user = await prisma.user.create({ data: { email: email(role.toLowerCase()), fullName: role, passwordHash: 'fixture',
         role, accountStatus: 'ACTIVE', emailVerifiedAt: new Date(), sessions: { create: {
           tokenHash: digest(token), expiresAt: new Date(Date.now() + 3600000),
         } } } });
@@ -79,6 +80,39 @@ describe('Private enrollment HTTP contract with PostgreSQL', () => {
     await request(app).get('/api/v1/auth/register/context').set('Cookie', second).expect(200);
     await prisma.agencyInvitation.update({ where: { id: invitation.id }, data: { enrollmentExpiresAt: new Date(0) } });
     await register('rotate', second).expect(403);
+  });
+
+  it('lets one link holder choose their email and partner type without granting membership', async () => {
+    const previous = config.ONBOARDING_ORIGIN;
+    config.ONBOARDING_ORIGIN = 'https://onboarding.example.test';
+    let id: string | undefined;
+    try {
+      const response = await request(app).post('/api/v1/invitations').auth(adminToken, { type: 'bearer' })
+        .send({ purpose: 'PARTNER_CHOICE' }).expect(201);
+      const invitation = response.body.data;
+      id = invitation.id;
+      expect(invitation.email).toBeNull();
+      expect(invitation.inviteUrl).toBe(config.ONBOARDING_ORIGIN + '/invite/#' + invitation.inviteToken);
+      const session = await cookie(invitation.inviteToken);
+      await register('missing-type', session).expect(400);
+      const submit = (name: string, accountType: string) => request(app).post('/api/v1/auth/register')
+        .set('Cookie', session).send({ fullName: 'New partner', email: email(name), password: 'ExamplePassword123!',
+          accountType, agencyId, role: 'ADMIN' });
+      await submit('invalid', 'AGENCY_MEMBER').expect(400);
+      await submit('admin', 'FREELANCER').expect(409);
+      const results = await Promise.all([submit('one', 'FREELANCER'), submit('two', 'AGENCY_OWNER')]);
+      expect(results.map(r => r.status).sort()).toEqual([201, 403]);
+      const user = results.find(r => r.status === 201)!.body.data.user;
+      expect(user.role).toBe('REFERRAL_PARTNER');
+      const claimed = await prisma.agencyInvitation.findUniqueOrThrow({ where: { id } });
+      expect(claimed.email).toBe(user.email);
+      expect(claimed.purpose).toBe(user.email === email('one') ? 'FREELANCER' : 'AGENCY_OWNER');
+      expect(claimed.agencyId).toBeNull();
+      await exchange(invitation.inviteToken).expect(403);
+    } finally {
+      config.ONBOARDING_ORIGIN = previous;
+      if (id) await prisma.agencyInvitation.deleteMany({ where: { id } });
+    }
   });
 
   it('binds email and admits exactly one concurrent registration, pending OTP', async () => {
