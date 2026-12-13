@@ -439,9 +439,9 @@ export class AdminService {
       throw new Error('Agent not found');
     }
 
-    if (!existing.emailVerifiedAt && (newStatus === AccountStatus.ACTIVE || newStatus === AccountStatus.PENDING_APPROVAL)
+    if ((!existing.emailVerifiedAt || !existing.phoneVerifiedAt) && (newStatus === AccountStatus.ACTIVE || newStatus === AccountStatus.PENDING_APPROVAL)
       && await prisma.agencyInvitation.findUnique({ where: { redeemedUserId: agentId } })) {
-      throw new AppError(409, 'Invited user must verify their email first');
+      throw new AppError(409, 'Invited user must verify both contacts first');
     }
     const updated = await prisma.user.update({
       where: { id: agentId },
@@ -1336,7 +1336,10 @@ export class AdminService {
     const updateData: Prisma.UserUpdateInput = {};
     if(input.operationalAssignee!==undefined || input.role || input.agentType) updateData.operationalAssignee=(input.operationalAssignee ?? user.operationalAssignee) && (input.role ?? user.role)==='AGENT' && (input.agentType ?? user.agentType)==='INDEPENDENT';
     if (input.fullName !== undefined) updateData.fullName = input.fullName;
-    if (input.phone !== undefined) updateData.phone = input.phone;
+    if (input.phone !== undefined && input.phone !== user.phone) {
+      updateData.phone = input.phone;
+      updateData.phoneVerifiedAt = null;
+    }
     if (input.whatsapp !== undefined) updateData.whatsapp = input.whatsapp;
     if (input.brn !== undefined) updateData.brn = input.brn;
     if (input.nationality !== undefined) updateData.nationality = input.nationality;

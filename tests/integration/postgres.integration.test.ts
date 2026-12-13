@@ -386,7 +386,7 @@ describe('PostgreSQL Database Integration Tests (Real Database Verification)', (
       expect(lead.id).toBeDefined();
       expect(lead.referenceNo).toBe(refNo);
       expect(lead.status).toBe(LeadStatus.SUBMITTED);
-      expect(lead.expectedDealValue.toString()).toBe('75000');
+      expect(lead.expectedDealValue?.toString()).toBe('75000');
       expect(lead.partner?.id).toBe(partnerAId);
 
       // Verify status history was created atomically in the transaction

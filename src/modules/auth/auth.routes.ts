@@ -4,6 +4,8 @@ import { authRateLimit } from '../../middleware/authRateLimit';
 import { digest, enrollmentFromCookie } from './enrollment';
 import { prisma } from '../../lib/prisma';
 import { AppError } from './auth.service';
+import { otpRouter } from './otp.routes';
+import { status, sendCode, verifyCode, contactSchema, checkSchema } from './otp';
 import { AuthController } from './auth.controller';
 import { validateBody, authenticate, authorize } from '../../middleware';
 import {
@@ -17,6 +19,22 @@ const router = Router();
 const authController = new AuthController();
 
 router.use(['/register','/login','/verify-otp','/resend-otp'], authRateLimit);
+router.use('/register/otp', otpRouter);
+router.use('/contact/otp', authRateLimit, authenticate, (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.is('application/json')) throw new AppError(415, 'JSON required');
+  res.locals.account = { userId: req.user!.id, sessionId: req.session!.id };
+  res.locals.binding = digest('contact:' + req.session!.id);
+  next();
+});
+router.post('/contact/otp/send', validateBody(contactSchema), async (req, res) => {
+  const data = await sendCode(res.locals.binding, req.body, req.ip ?? 'unknown', res.locals.account);
+  res.status(202).json({ success: true, data });
+});
+router.post('/contact/otp/verify', validateBody(checkSchema), async (req, res) => {
+  const data = await verifyCode(res.locals.binding, req.body, res.locals.account);
+  res.json({ success: true, data });
+});
 router.get('/register/context', async (req, res) => {
   const enrollmentHash = digest(enrollmentFromCookie(req.headers.cookie));
   const now = new Date();
@@ -24,7 +42,7 @@ router.get('/register/context', async (req, res) => {
     enrollmentHash, status: 'PENDING', expiresAt: { gt: now }, enrollmentExpiresAt: { gt: now },
   }, select: { email: true, purpose: true } });
   if (!invitation) throw new AppError(403, 'Enrollment unavailable');
-  res.set('Cache-Control', 'no-store').json(invitation);
+  res.set('Cache-Control', 'no-store').json({ ...invitation, verification: await status(prisma, enrollmentHash) });
 });
 router.post('/register', validateBody(registerSchema), authController.register);
 router.post('/verify-otp', validateBody(verifyOtpSchema), authController.verifyOtp);

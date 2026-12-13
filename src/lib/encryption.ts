@@ -8,7 +8,8 @@ const IV_LENGTH = 12; // 12 bytes recommended for GCM
  * Returns a 32-byte Buffer derived from config.ENCRYPTION_KEY or a secure fallback.
  */
 function getEncryptionKey(): Buffer {
-  const secret = process.env.ENCRYPTION_KEY || config.OTP_SECRET || 'prospera-secure-default-encryption-key-32b!';
+  const secret = process.env.ENCRYPTION_KEY || (config.NODE_ENV !== 'production' && 'local-only-data-encryption-test-key');
+  if (!secret || secret.length < 32 || secret === config.OTP_SECRET) throw new Error('Independent ENCRYPTION_KEY required');
   return crypto.createHash('sha256').update(secret).digest();
 }
 

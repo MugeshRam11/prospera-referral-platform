@@ -646,6 +646,8 @@ export class InMemoryReferralRepository implements IReferralRepository {
       coordinatorId: data.coordinatorId ?? null,
       companyName: data.companyName ?? null,
       referralCode: data.referralCode ?? null,
+      phoneVerifiedAt: null,
+      lastMfaStep: null,
       emailVerifiedAt: data.emailVerifiedAt ?? new Date(),
       kycVerifiedAt: data.kycVerifiedAt ?? null,
       deletionRequestedAt: data.deletionRequestedAt ?? null,

@@ -7,6 +7,7 @@ import { notFoundHandler, errorHandler } from './middleware';
 
 export const createApp = (): Express => {
   const app = express();
+  if (process.env.TRUST_LOOPBACK_PROXY === 'true') app.set('trust proxy', 'loopback');
 
   // CORS middleware
   app.use(

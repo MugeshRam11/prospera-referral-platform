@@ -25,6 +25,7 @@ export const registerSchema = z.object({
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
+  mfaCode: z.string().regex(/^\d{6}$/).optional(),
   email: z
     .string()
     .email('Invalid email address format')

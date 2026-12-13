@@ -9,6 +9,7 @@ import prosperaLogo from '../../../assets/prospera-logo.png';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -24,7 +25,7 @@ export default function LoginPage() {
     setErrorMsg(null);
 
     try {
-      await ApiClient.login(email.trim(), password);
+      await ApiClient.login(email.trim(), password, mfaCode || undefined);
       // On success, redirect to dashboard or intended target
       window.location.href = '/';
     } catch (err: unknown) {
@@ -163,6 +164,11 @@ export default function LoginPage() {
               </div>
             </div>
 
+            <label className="form-label">
+              Authenticator code for privileged accounts
+              <input className="form-input" inputMode="numeric" autoComplete="one-time-code"
+                maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value)} />
+            </label>
             <button
               type="submit"
               className="btn-primary"

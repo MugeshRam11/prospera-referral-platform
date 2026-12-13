@@ -24,7 +24,9 @@ export const errorHandler: ErrorRequestHandler = (
     return;
   }
   const statusCode = err.statusCode || (err instanceof ZodError ? 400 : 500);
-  const message = err.message || 'Internal Server Error';
+  const message = (err as AppError & { type?: string }).type === 'entity.parse.failed'
+    ? 'Malformed request body' : statusCode >= 500 && !err.statusCode
+      ? 'Internal Server Error' : err.message || 'Internal Server Error';
 
   const responseBody: ApiResponse = {
     success: false,

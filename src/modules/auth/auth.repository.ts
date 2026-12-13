@@ -30,6 +30,7 @@ export type OtpCreateInput = {
 };
 
 export type SessionCreateInput = {
+  mfaVerifiedAt?: Date;
   userId: string;
   tokenHash: string;
   expiresAt: Date;
@@ -94,7 +95,7 @@ export class PrismaAuthRepository implements IAuthRepository {
 
   async findLatestOtpChallenge(email: string, purpose: OtpPurpose): Promise<OtpChallenge | null> {
     return this.db.otpChallenge.findFirst({
-      where: { email: email.toLowerCase(), purpose },
+      where: { email: email.toLowerCase(), purpose, invitationId: null },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -135,7 +136,7 @@ export class PrismaAuthRepository implements IAuthRepository {
    */
   async invalidateActiveOtpChallenges(email: string, purpose: OtpPurpose): Promise<number> {
     const res = await this.db.otpChallenge.updateMany({
-      where: { email: email.toLowerCase(), purpose, consumedAt: null },
+      where: { email: email.toLowerCase(), purpose, consumedAt: null, invitationId: null },
       data: { consumedAt: new Date() },
     });
     return res.count;
@@ -237,6 +238,8 @@ export class InMemoryAuthRepository implements IAuthRepository {
       coordinatorId: data.coordinatorId ?? null,
       companyName: data.companyName ?? null,
       referralCode: null,
+      phoneVerifiedAt: null,
+      lastMfaStep: null,
       emailVerifiedAt: null,
       kycVerifiedAt: null,
       deletionRequestedAt: null,
@@ -269,6 +272,8 @@ export class InMemoryAuthRepository implements IAuthRepository {
       id,
       userId: data.userId ?? null,
       email: data.email.toLowerCase(),
+      channel: 'EMAIL', invitationId: null, enrollmentHash: null, destinationHash: null,
+      verifiedAt: null, providerId: null, deliveryState: 'LEGACY',
       codeHash: data.codeHash,
       purpose: data.purpose,
       attemptsCount: 0,
@@ -364,6 +369,7 @@ export class InMemoryAuthRepository implements IAuthRepository {
       ipAddress: data.ipAddress ?? null,
       userAgent: data.userAgent ?? null,
       expiresAt: data.expiresAt,
+      mfaVerifiedAt: data.mfaVerifiedAt ?? null,
       lastActiveAt: now,
       revokedAt: null,
       createdAt: now,

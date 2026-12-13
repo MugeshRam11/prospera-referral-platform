@@ -1,5 +1,7 @@
 # Private enrollment
 
+For the current verification contract and rollout requirements see [Dual-channel verification](otp-verification.md).
+
 ## Phase A audit
 
 Base: main at 47ec452. The working tree was clean. The local origin/feature/invite-only-onboarding-v2 points to the same commit. Separate beta and admin branches include Next.js source and additional migrations. Main contains compiled Next.js assets only. Its API routes cover auth, agency, profile, KYC, bank accounts, referrals, admin and private documents. The two existing migrations establish the core schema and agency/KYC/settings extensions.
@@ -20,10 +22,10 @@ Set `ONBOARDING_ORIGIN` to the exact authorized origin serving both the page and
 | POST /agency/:id/invitations | Active owner or admin within that agency. Owners may delegate agency admin or agent membership. Agency admins may invite agents. |
 | POST /invitations/exchange | JSON body containing token. Sets an HttpOnly SameSite=Strict enrollment cookie, valid for 15 minutes. Another exchange rotates the cookie. |
 | GET /auth/register/context | Returns email and purpose. PARTNER_CHOICE returns a null email. |
-| POST /auth/register | Existing registration payload plus enrollment cookie. PARTNER_CHOICE requires accountType FREELANCER or AGENCY_OWNER and binds the submitted email and type atomically. Atomically consumes invitation, creates pending partner, stores email OTP challenge, and attaches invited agency membership. |
+| POST /auth/register | Existing registration payload plus enrollment cookie. PARTNER_CHOICE requires accountType FREELANCER or AGENCY_OWNER and binds the submitted email and type atomically. Requires both contact proofs. Atomically consumes the invitation, creates a partner pending approval and attaches invited agency membership. |
 | POST /agency/join | Existing account path. Requires matching verified email and valid agency invitation. Shares the single-use claim with registration. |
 
-The /invite/ page receives the token in a URL fragment, clears it before exchange, and restores the form on reload using the cookie. The server rejects missing, expired, revoked, used or email-mismatched enrollment. Invitations expire after seven days. Auth, OTP and exchange routes share a single-process IP limit of 120 requests per minute. Configure the ingress for the intended proxy topology before a shared-host rollout. Existing login throttles also apply.
+The /invite/ page receives the token in a URL fragment, clears it before exchange, and restores the form on reload using the cookie. The server rejects missing, expired, revoked, used or email-mismatched enrollment. Invitations expire after seven days. Auth, OTP and exchange routes share a production PostgreSQL IP limit of 120 requests per minute. Configure the ingress for the intended proxy topology before a shared-host rollout. Existing login throttles also apply.
 
 The migration extends agency_invitations, converts legacy raw tokens to SHA-256 in place, adds the intended account type, a hashed temporary session with expiry and a redeemed-user reference. Apply using the existing migration workflow after review. Coordinate the API cutover with the migration because the old API expects the raw column. A backup predating migration contains legacy credentials.
 
@@ -43,4 +45,4 @@ For cutover, use the beta deployment identity and its database migration credent
 
 In Admin > Users, select Create onboarding link. Copy the private URL before dismissing it. Each new account needs its own link. Opening it rotates the temporary session. Only successful registration consumes it. Agency membership requires an agency invitation.
 
-Migration 20261213000000_partner_choice allows null email exclusively for unredeemed partner-choice invitations with no agency. The beta still blocks OTP verification and resend routes. Account creation ends in pending verification.
+Migration 20261213000000_partner_choice allows null email exclusively for unredeemed partner-choice invitations with no agency. Before the dual OTP migration the beta blocked legacy OTP verification and resend routes and left new accounts pending verification.

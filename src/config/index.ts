@@ -26,9 +26,13 @@ const baseEnvSchema = z.object({
   SESSION_EXPIRY_DAYS: z.coerce.number().default(7),
   SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().default(120), // 2 hours idle timeout (SEC-06)
   SESSION_TOUCH_INTERVAL_MINUTES: z.coerce.number().default(5), // Throttle lastActiveAt DB writes to 5 mins (SEC-08)
-  OTP_EXPIRY_MINUTES: z.coerce.number().default(10),
-  OTP_MAX_ATTEMPTS: z.coerce.number().default(5),
-  OTP_COOLDOWN_SECONDS: z.coerce.number().default(60),
+  OTP_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(15).default(5),
+  OTP_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
+  OTP_SEND_LIMIT: z.coerce.number().int().positive().default(3),
+  OTP_IP_LIMIT: z.coerce.number().int().positive().default(15),
+  OTP_SMS_BUDGET: z.coerce.number().int().positive().default(100),
+  OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(5),
+  OTP_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
 
   // Login Throttling Limits (SEC-02)
   LOGIN_ACCOUNT_MAX_FAILED_ATTEMPTS: z.coerce.number().default(5),

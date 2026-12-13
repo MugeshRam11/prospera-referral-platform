@@ -19,10 +19,12 @@ import { quotationRouter } from '../modules/referrals/quotation.routes';
 const router = Router();
 router.use('/quotations', quotationRouter);
 
-if (process.env.CLIENT_BETA === 'true') {
+if (process.env.CLIENT_BETA === 'true' || process.env.NODE_ENV === 'production') {
   router.use(['/auth/verify-otp', '/auth/resend-otp'], (_req, res) => {
     res.status(403).json({ success: false, error: { message: 'Access is by invitation. Use your assigned review account.' } });
   });
+}
+if (process.env.CLIENT_BETA === 'true') {
   router.use(['/integrations', '/legal/accept'], (req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
     res.status(403).json({ success: false, error: { message: 'This action is disabled during client beta review.' } });

@@ -1,3 +1,4 @@
+import { requiresMfa, consumeAuthenticatorCode } from './mfa';
 import argon2 from 'argon2';
 import crypto from 'crypto';
 import { Role, AccountStatus, OtpPurpose, User, Session } from '@prisma/client';
@@ -18,7 +19,7 @@ export class AppError extends Error {
   }
 }
 
-export type SafeUser = Omit<User, 'passwordHash'>;
+export type SafeUser = Omit<User, 'passwordHash' | 'lastMfaStep'>;
 
 // Precomputed valid Argon2id hash used to equalize verification timing for non-existent users (SEC-05)
 // Generated with: argon2.hash('DummyPassword123!', { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 })
@@ -51,7 +52,7 @@ export class AuthService {
   // Helper: Strip sensitive fields from user
   public static sanitizeUser(user: User): SafeUser {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, ...safe } = user;
+    const { passwordHash, lastMfaStep, ...safe } = user;
     return safe;
   }
 
@@ -61,8 +62,10 @@ export class AuthService {
    */
   async register(
     input: RegisterInput,
-    ipAddress?: string
+    ipAddress?: string,
+    proofs?: { emailVerifiedAt: Date; phoneVerifiedAt: Date }
   ): Promise<{ user: SafeUser; otpCode?: string; message: string }> {
+    if (!proofs && config.NODE_ENV !== 'test') throw new AppError(403, 'Both contacts must be verified');
     // Check if email already registered
     const existing = await this.repo.findUserByEmail(input.email);
     if (existing) {
@@ -87,6 +90,14 @@ export class AuthService {
       role: Role.REFERRAL_PARTNER,
       accountStatus: AccountStatus.PENDING_VERIFICATION,
     });
+
+    if (proofs) {
+      const verified = await this.repo.updateUser(user.id, {
+        emailVerifiedAt: proofs.emailVerifiedAt, phoneVerifiedAt: proofs.phoneVerifiedAt,
+        accountStatus: AccountStatus.PENDING_APPROVAL,
+      });
+      return { user: AuthService.sanitizeUser(verified), message: 'Account created. Awaiting approval.' };
+    }
 
     // Invalidate any previous unconsumed challenges for this email (SEC-04)
     await this.repo.invalidateActiveOtpChallenges(user.email, OtpPurpose.SIGNUP_VERIFICATION);
@@ -120,7 +131,7 @@ export class AuthService {
   async verifyOtp(input: VerifyOtpInput): Promise<{ message: string; emailVerified: boolean }> {
     const challenge = await this.repo.findLatestOtpChallenge(input.email, input.purpose);
 
-    if (!challenge || challenge.consumedAt !== null) {
+    if (!challenge || challenge.consumedAt !== null || input.purpose !== OtpPurpose.SIGNUP_VERIFICATION) {
       throw new AppError(400, 'No active verification code found for this email');
     }
 
@@ -197,14 +208,16 @@ export class AuthService {
     ipAddress?: string
   ): Promise<{ message: string; otpCode?: string }> {
     const user = await this.repo.findUserByEmail(input.email);
-    if (!user) {
+    const previous = await this.repo.findLatestOtpChallenge(input.email, input.purpose);
+    if (!user || !previous || previous.userId !== user.id || previous.consumedAt ||
+        input.purpose !== OtpPurpose.SIGNUP_VERIFICATION || user.accountStatus !== AccountStatus.PENDING_VERIFICATION) {
       // Return generic response to prevent email enumeration
       return {
         message: 'If an account exists with this email, a new verification code has been dispatched.',
       };
     }
 
-    const latest = await this.repo.findLatestOtpChallenge(input.email, input.purpose);
+    const latest = previous;
     if (latest && latest.consumedAt === null) {
       const elapsedSeconds = (Date.now() - latest.createdAt.getTime()) / 1000;
       if (elapsedSeconds < config.OTP_COOLDOWN_SECONDS) {
@@ -292,6 +305,12 @@ export class AuthService {
       );
     }
 
+    const privileged = await requiresMfa(user.id, user.role);
+    if (privileged && !await consumeAuthenticatorCode(user.id, input.mfaCode)) {
+      await this.throttler.recordFailedAttempt(throttleKey);
+      throw new AppError(401, 'Authenticator code required or invalid');
+    }
+
     // Login succeeded: Reset throttling counters for this account
     await this.throttler.resetAttempts(throttleKey);
 
@@ -303,6 +322,7 @@ export class AuthService {
     await this.repo.createSession({
       userId: user.id,
       tokenHash,
+      ...(privileged && { mfaVerifiedAt: new Date() }),
       expiresAt,
       ipAddress: clientInfo.ipAddress,
       userAgent: clientInfo.userAgent,
@@ -324,6 +344,7 @@ export class AuthService {
 
     if (!result) return null;
     if (result.revokedAt !== null) return null;
+    if (!result.mfaVerifiedAt && await requiresMfa(result.user.id, result.user.role)) return null;
 
     const now = Date.now();
 

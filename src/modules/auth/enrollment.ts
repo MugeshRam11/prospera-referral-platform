@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma';
 import { config } from '../../config';
 import { AuthService, AppError } from './auth.service';
 import { PrismaAuthRepository } from './auth.repository';
+import { requireProofs } from './otp';
 import { RegisterInput } from './auth.schemas';
 
 export const enrollmentCookie = 'prospera_enrollment';
@@ -78,7 +79,9 @@ export async function registerEnrolled(session: string, input: RegisterInput, ip
     });
     if (!claimed.count) throw unavailable();
     const auth = new AuthService(new PrismaAuthRepository(tx));
-    const result = await auth.register(input, ip);
+    const proofs = await requireProofs(tx, enrollmentHash, input.email, input.phone);
+    const result = await auth.register({ ...input, phone: proofs.phone }, ip, proofs);
+    await tx.otpChallenge.updateMany({ where: { enrollmentHash, verifiedAt: { not: null } }, data: { userId: result.user.id } });
     if (invitation.agencyId) {
       await tx.agencyMember.create({ data: {
         agencyId: invitation.agencyId, userId: result.user.id, role: invitation.role,
