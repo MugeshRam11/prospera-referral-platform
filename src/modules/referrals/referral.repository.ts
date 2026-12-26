@@ -105,6 +105,7 @@ export interface TransitionStatusRecordInput {
   originatingAgencyId?: string;
   agencyReviewStage?: AgencyReviewStage;
   consentAt?: Date;
+  snapshot?: Prisma.JsonObject;
   revision?: number;
   status: LeadStatus;
   previousStatus: LeadStatus;
@@ -316,7 +317,7 @@ export class PrismaReferralRepository implements IReferralRepository {
       else if (createdLead.status === 'SUBMITTED') await queueReferral(tx, createdLead, 'direct_submission');
       await tx.auditLog.create({ data: {
         actorUserId: data.changedById, entityType: 'LEAD', entityId: createdLead.id,
-        action: 'REFERRAL_CREATED', newValues: { referenceNo: data.referenceNo, stage: data.agencyReviewStage ?? initialStatus, ...consentAudit(data.consentAt, data.referenceNo) },
+        action: 'REFERRAL_CREATED', newValues: { referenceNo: data.referenceNo, stage: data.agencyReviewStage ?? initialStatus, ...(data.consentAt && { policyEvidence: (data.structuredData as Prisma.JsonObject | null)?.evidence ?? null }), ...consentAudit(data.consentAt, data.referenceNo) },
       } });
       const fullLead = await tx.lead.findUniqueOrThrow({
         where: { id: createdLead.id },
@@ -443,6 +444,7 @@ export class PrismaReferralRepository implements IReferralRepository {
         status: transition.status,
         ...(transition.originatingAgencyId && { originatingAgencyId: transition.originatingAgencyId }),
         ...(transition.agencyReviewStage && { agencyReviewStage: transition.agencyReviewStage }),
+        ...(transition.snapshot && {structuredData:transition.snapshot}),
         ...(transition.consentAt && { consentAt: transition.consentAt }),
       };
 
@@ -487,7 +489,7 @@ export class PrismaReferralRepository implements IReferralRepository {
       await tx.auditLog.create({ data: {
         actorUserId: transition.changedById, entityType: 'LEAD', entityId: id,
         action: 'REFERRAL_STAGE_CHANGED', oldValues: { status: transition.previousStatus },
-        newValues: { status: transition.status, stage: transition.agencyReviewStage ?? transition.status, ...consentAudit(transition.consentAt, updatedLead.referenceNo) },
+        newValues: { status: transition.status, stage: transition.agencyReviewStage ?? transition.status, ...(transition.consentAt && { policyEvidence: (transition.snapshot as Prisma.JsonObject | null)?.evidence ?? null }), ...consentAudit(transition.consentAt, updatedLead.referenceNo) },
       } });
       const fullLead = await tx.lead.findUniqueOrThrow({
         where: { id },
@@ -886,6 +888,7 @@ export class InMemoryReferralRepository implements IReferralRepository {
       status: transition.status,
         ...(transition.originatingAgencyId && { originatingAgencyId: transition.originatingAgencyId }),
         ...(transition.agencyReviewStage && { agencyReviewStage: transition.agencyReviewStage }),
+        ...(transition.snapshot && {structuredData:transition.snapshot}),
         ...(transition.consentAt && { consentAt: transition.consentAt }),
       ...(transition.wonAt !== undefined && { wonAt: transition.wonAt }),
       ...(transition.actualDealValue !== undefined &&

@@ -86,7 +86,7 @@ router.post('/accept', authenticate, validateBody(acceptSchema), async (req: Req
     const doc = LEGAL_DOCUMENTS.find(
       (d) => d.documentKey === req.body.documentKey && d.version === req.body.version
     );
-    if (!doc) {
+    if (!doc || String(doc.status)!=='APPROVED'||/draft/i.test(doc.version)) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Document version not found' } });
       return;
     }

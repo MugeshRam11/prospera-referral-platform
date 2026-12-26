@@ -61,13 +61,23 @@ export const corporateAdvisoryStructuredSchema = z.object({
   clientObjective: z.string().trim().max(500).optional(),
 }).strict();
 
-export const structuredReferralDataSchema = z.discriminatedUnion('formType', [
-  realEstateStructuredSchema,
-  goldenVisaStructuredSchema,
-  mortgageStructuredSchema,
-  companyFormationStructuredSchema,
-  corporateAdvisoryStructuredSchema,
-]);
+export const structuredReferralDataSchema = z
+  .object({
+    version: z.literal(2),
+    formType: z.enum(['REAL_ESTATE', 'GOLDEN_VISA', 'COMPANY_FORMATION', 'MORTGAGE', 'CORPORATE_ADVISORY']),
+    crmConsentNotice: z.literal('LEADRAT_CONTACT_V1').optional(),
+  })
+  .catchall(z.string().max(500))
+  .refine((a) => Object.keys(a).length < 40)
+  .or(
+    z.discriminatedUnion('formType', [
+      realEstateStructuredSchema,
+      goldenVisaStructuredSchema,
+      mortgageStructuredSchema,
+      companyFormationStructuredSchema,
+      corporateAdvisoryStructuredSchema,
+    ]),
+  );
 
 export type StructuredReferralData = z.infer<typeof structuredReferralDataSchema>;
 

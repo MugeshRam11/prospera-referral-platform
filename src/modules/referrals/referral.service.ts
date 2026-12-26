@@ -1,3 +1,4 @@
+import {intake} from './intake';
 import { LeadStatus, Role, AccountStatus, Service, AgentType, AgencyRole, Prisma } from '@prisma/client';
 import {
   IReferralRepository,
@@ -71,7 +72,7 @@ export class ReferralService {
       throw new AppError(404, 'Selected service is invalid or inactive');
     }
 
-    if (input.expectedDealValue == null && (service.formType || inferServiceFormType(service.slug)) !== 'CORPORATE_ADVISORY') throw new AppError(400,'Estimated deal value required for this service');
+    if (!input.asDraft && input.expectedDealValue == null && (service.formType || inferServiceFormType(service.slug)) !== 'CORPORATE_ADVISORY') throw new AppError(400,'Estimated deal value required for this service');
     if (input.propertyListingId && (service.formType || inferServiceFormType(service.slug)) !== 'REAL_ESTATE') throw new AppError(400,'Choose a real estate service for this listing');
     if (input.demoPropertyId && !/property|real-estate/i.test(service.slug)) {
       throw new AppError(400, 'Choose a real estate service for this illustrative listing');
@@ -93,12 +94,12 @@ export class ReferralService {
     const transitionNote = pending ? 'Submitted for agency review' : input.asDraft ? 'Draft referral created' : 'Submitted to Prospera';
 
     const formattedRequirements = input.requirements?.trim()
-      || (input.structuredData ? formatStructuredRequirements(input.structuredData as Record<string, unknown>) : undefined);
+      || (input.structuredData && !("version" in input.structuredData) ? formatStructuredRequirements(input.structuredData as Record<string, unknown>) : undefined);
 
     return this.repo.createLead({
       packageId: input.packageId ?? null,
       propertyListingId: input.propertyListingId ?? null,
-      structuredData: (input.structuredData ?? null) as Prisma.InputJsonValue | null,
+      structuredData: await intake(actor.id,input,!input.asDraft) ?? (input.structuredData ?? null) as Prisma.InputJsonValue | null,
       requirements: formattedRequirements,
       demoPropertyId: input.demoPropertyId,
       submissionKey: input.submissionKey,
@@ -275,11 +276,14 @@ export class ReferralService {
     }
 
     this.assertReadAccess(lead, actor);
-    if (lead.consentAt && input.structuredData !== undefined) {
-      const previous = (lead.structuredData as {crmConsentNotice?:string}|null)?.crmConsentNotice;
-      if (input.structuredData?.crmConsentNotice !== previous) throw new AppError(409,'Submitted CRM consent scope is immutable');
+    const returned = lead.status==='DRAFT' && lead.agencyReviewStage==='AGENCY_CHANGES_REQUESTED';
+    if (!returned && lead.consentAt && input.structuredData !== undefined) throw new AppError(409,'Submitted answers are immutable');
+    if (lead.status==='DRAFT' && (input.structuredData!==undefined||input.packageId!==undefined||input.propertyListingId!==undefined)) {
+      if(lead.partnerId!==actor.id) throw new AppError(403,'Only the draft owner can edit answers')
+      if(lead.originatingAgencyId && lead.originatingAgencyId!==actor.agencyId) throw new AppError(403,'Agency membership required')
+      await intake(actor.id,{...lead,...input},false)
     }
-    if (lead.consentAt && ((input.packageId !== undefined && input.packageId !== lead.packageId) || (input.propertyListingId !== undefined && input.propertyListingId !== lead.propertyListingId))) throw new AppError(409,'Submitted property and package references are immutable');
+    if (!returned && lead.consentAt && ((input.packageId !== undefined && input.packageId !== lead.packageId) || (input.propertyListingId !== undefined && input.propertyListingId !== lead.propertyListingId))) throw new AppError(409,'Submitted property and package references are immutable');
     if (lead.agencyReviewStage === 'PENDING_AGENCY_APPROVAL' ||
         (lead.originatingAgencyId && lead.status === 'DRAFT' && lead.partnerId !== actor.id) ||
         (lead.agencyReviewStage === 'AGENCY_APPROVED' && actor.id === lead.partnerId)) {
@@ -336,7 +340,7 @@ export class ReferralService {
     }
 
     const formattedRequirements = input.requirements
-      ?? (input.structuredData ? formatStructuredRequirements(input.structuredData as Record<string, unknown>) : undefined);
+      ?? (input.structuredData && !("version" in input.structuredData) ? formatStructuredRequirements(input.structuredData as Record<string, unknown>) : undefined);
 
     return this.repo.updateLead(id, {
       revision: lead.revision,
@@ -496,6 +500,7 @@ export class ReferralService {
 
     return this.repo.transitionLeadStatus(id, {
       revision: lead.revision,
+      snapshot: submittingDraft ? await intake(actor.id,lead,true) : undefined,
       status: agencySubmission ? LeadStatus.DRAFT : targetStatus,
       originatingAgencyId: agencySubmission ? actor.agencyId! : undefined,
       agencyReviewStage: agencySubmission ? 'PENDING_AGENCY_APPROVAL' : undefined,

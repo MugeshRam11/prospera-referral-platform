@@ -1,5 +1,5 @@
 'use client';
-
+import { sections, problem, estimate, policy } from '../../../../../src/intake';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, CheckCircle2, FileText } from 'lucide-react';
@@ -13,7 +13,7 @@ const steps = [
   'Service & package',
   'Client & consent',
   'Service requirements',
-  'Opportunity details',
+  'Policies & details',
   'Review & submit',
   'Confirmation',
 ];
@@ -39,9 +39,11 @@ export default function ReferralWizard() {
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [packageSelection, setPackageSelection] = useState('');
-  const [listingId,setListingId]=useState('');
-  const [listings,setListings]=useState<{id:string;title:string}[]>([]);
-  const listingTitle=listings.find(p=>p.id===listingId)?.title;
+  const [listingId, setListingId] = useState('');
+  const [listings, setListings] = useState<
+    { id: string; title: string; location: string; classification: string }[]
+  >([]);
+  const listingTitle = listings.find((p) => p.id === listingId)?.title;
   const [draft, setDraft] = useState<LeadItem>();
   const [confirmed, setConfirmed] = useState<LeadItem>();
   const [form, setForm] = useState(initialBase);
@@ -57,7 +59,14 @@ export default function ReferralWizard() {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
-    Promise.all([ApiClient.getMe(), ApiClient.getServices(), ApiClient.getReferrals(), ApiClient.request<{id:string;title:string}[]>('/properties/published')])
+    Promise.all([
+      ApiClient.getMe(),
+      ApiClient.getServices(),
+      ApiClient.getReferrals(),
+      ApiClient.request<{ id: string; title: string; location: string; classification: string }[]>(
+        '/properties/published',
+      ),
+    ])
       .then(([u, list, rows, published]) => {
         if (!active) return;
         setServices(list);
@@ -89,11 +98,14 @@ export default function ReferralWizard() {
             setStructured(row.structuredData as Record<string, string | number | boolean>);
           }
         } else {
-          const selected = list.find((s) => s.id === params.get('service') || s.slug === params.get('service'));
+          const selected = list.find(
+            (s) => s.id === params.get('service') || s.slug === params.get('service'),
+          );
           setServiceId(selected?.id || list[0]?.id || '');
-          if(params.has('listing') && selected && inferFormType(selected)==='REAL_ESTATE'){
-            const id=params.get('listing')!;
+          if (params.has('listing') && selected && inferFormType(selected) === 'REAL_ESTATE') {
+            const id = params.get('listing')!;
             setListingId(id);
+            setStructured({ chosen: 'Yes' });
           }
           if (params.get('package')) {
             setPackageSelection(params.get('package') || '');
@@ -113,28 +125,78 @@ export default function ReferralWizard() {
   const formType = inferFormType(selected);
   const packages = selected?.packages || [];
   const selectedPkg = packages.find((p) => p.id === packageSelection || p.slug === packageSelection);
-  const setField = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const setField = (key: keyof typeof form, value: string) => {
+    if (['name', 'phone', 'email'].includes(key)) setConsent(false);
+    setForm((f) => ({ ...f, [key]: value }));
+  };
   const setStruct = (key: string, value: string | number | boolean) =>
     setStructured((prev) => ({ ...prev, [key]: value }));
 
+  const [part, setPart] = useState(0),
+    [attempt, setAttempt] = useState(false);
+  const [query, setQuery] = useState(''),
+    [filter, setFilter] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const matches = listings.filter(
+    (l) =>
+      (!filter || filter === l.classification) &&
+      (l.title + ' ' + l.location).toLowerCase().includes(query.toLowerCase()),
+  );
+  const groups = sections(formType, structured, selected?.slug, selectedPkg?.visaCount);
+  const calc = estimate(structured);
+  type Doc = {
+    title: string;
+    documentKey: string;
+    required: boolean;
+    accepted: boolean;
+    acceptedAt: string;
+    version: string;
+    summary: string;
+    status: string;
+  };
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const approved = (d: Doc) => d.status === 'APPROVED' && !/draft/i.test(d.version);
+  const ready = docs.length === 4 && docs.every((d) => approved(d) && d.accepted);
+  useEffect(() => {
+    ApiClient.request<Doc[]>('/legal/documents')
+      .then((rows) => setDocs(rows.filter((d) => d.required)))
+      .catch(() => setError('Cannot load policies'));
+  }, []);
+  const saved = useRef('');
+  const saveLatest = useRef(save);
+  useEffect(() => { saveLatest.current = save; });
+  const signature = JSON.stringify([form, structured, listingId, packageSelection, serviceId]);
+  useEffect(() => {
+    if (
+      !user ||
+      step < 1 ||
+      confirmed ||
+      busy ||
+      signature === saved.current ||
+      form.name.trim().length < 2 ||
+      form.phone.trim().length < 7
+    )
+      return;
+    const timer = setTimeout(() => {
+      saved.current = signature;
+      void saveLatest.current(true);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [signature, step, busy, confirmed, form.name, form.phone, user]);
   const duplicate = leads.find(
     (l) =>
       l.id !== draft?.id &&
       l.clientPhone === form.phone.trim() &&
-      !['WON', 'LOST', 'CANCELLED'].includes(l.status)
+      !['WON', 'LOST', 'CANCELLED'].includes(l.status),
   );
 
   function buildStructuredPayload(): Record<string, unknown> {
-    const clean: Record<string, unknown> = { formType };
-    for (const [k, v] of Object.entries(structured)) {
-      if (k !== 'formType' && k !== 'crmConsentNotice' && v !== '' && v !== undefined && v !== null) {
-        clean[k] = v;
-      }
-    }
-    if (formType === 'COMPANY_FORMATION' && selectedPkg?.slug && !clean.packageSlug) {
-      clean.packageSlug = selectedPkg.slug;
-    }
-    if(consent) clean.crmConsentNotice='LEADRAT_CONTACT_V1';
+    const clean: Record<string, unknown> = { formType, version: 2 };
+    for (const [, fields] of groups)
+      for (const [k] of fields)
+        if (structured[k] !== undefined && structured[k] !== '') clean[k] = structured[k];
+
+    if (consent) clean.crmConsentNotice = 'LEADRAT_CONTACT_V1';
     return clean;
   }
 
@@ -142,7 +204,11 @@ export default function ReferralWizard() {
     if (writing.current || !user || !selected) return;
     setError('');
     setNotice('');
-    if (form.name.trim().length < 2 || form.phone.trim().length < 7 || (formType !== 'CORPORATE_ADVISORY' && !(Number(form.value) > 0))) {
+    if (
+      form.name.trim().length < 2 ||
+      form.phone.trim().length < 7 ||
+      (!asDraft && formType !== 'CORPORATE_ADVISORY' && !(Number(form.value) > 0))
+    ) {
       setError('Enter the client name, phone and estimated deal value before saving.');
       return;
     }
@@ -174,6 +240,7 @@ export default function ReferralWizard() {
       if (draft) {
         record = await ApiClient.editReferral(draft.id, {
           ...fields,
+          propertyListingId: listingId || null,
           packageId: selectedPkg?.id ?? null,
           clientEmail: form.email.trim() || null,
         });
@@ -194,6 +261,7 @@ export default function ReferralWizard() {
       }
 
       if (asDraft) {
+        saved.current = signature;
         setDraft(record);
         window.history.replaceState(null, '', '?draft=' + record.id);
         setNotice('Draft saved · ' + record.referenceNo);
@@ -211,7 +279,11 @@ export default function ReferralWizard() {
 
   if (!user) {
     return error ? (
-      <ErrorState title="Unable to open referral form" message={error} onRetry={() => window.location.reload()} />
+      <ErrorState
+        title="Unable to open referral form"
+        message={error}
+        onRetry={() => window.location.reload()}
+      />
     ) : (
       <DashboardSkeleton />
     );
@@ -220,8 +292,13 @@ export default function ReferralWizard() {
   if (user.role === 'COORDINATOR') {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <p className="text-sm text-slate-700">Coordinators manage intake and assignments rather than creating referrals.</p>
-        <Link href="/coordinator" className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline">
+        <p className="text-sm text-slate-700">
+          Coordinators manage intake and assignments rather than creating referrals.
+        </p>
+        <Link
+          href="/coordinator"
+          className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline"
+        >
           Open your coordinator queue →
         </Link>
       </div>
@@ -241,7 +318,12 @@ export default function ReferralWizard() {
         <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">{steps[step]}</h1>
       </header>
 
-      <progress className="h-2 w-full accent-blue-700 rounded-full" aria-label="Referral progress" value={step + 1} max={6} />
+      <progress
+        className="h-2 w-full accent-blue-700 rounded-full"
+        aria-label="Referral progress"
+        value={step + 1}
+        max={6}
+      />
 
       {error && (
         <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">
@@ -249,17 +331,43 @@ export default function ReferralWizard() {
         </p>
       )}
       {notice && (
-        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">
+        <p
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800"
+        >
           {notice}
         </p>
       )}
 
       {step < 5 && (
         <form
+          onKeyDown={(e) => {
+            if (dialog.current?.open && e.key === 'Enter' && e.target instanceof HTMLInputElement)
+              e.preventDefault();
+          }}
           className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm"
           onSubmit={(e) => {
             e.preventDefault();
             setError('');
+            if (step === 2) {
+              setAttempt(true);
+              if (groups[part][1].some((f) => problem(f, structured[f[0]])))
+                return setError('Complete the highlighted fields.');
+              if (
+                formType === 'REAL_ESTATE' &&
+                (structured.chosen === 'Yes'
+                  ? !listingTitle
+                  : Number(structured.maximum) < Number(structured.minimum))
+              )
+                return setError('Select a published listing or correct the budget range.');
+              if (part < groups.length - 1) {
+                setAttempt(false);
+                setPart(part + 1);
+                return;
+              }
+              if (formType === 'MORTGAGE' && !calc)
+                return setError('Down payment must be less than property value.');
+            }
             if (step === 4) void save(false);
             else setStep(step + 1);
           }}
@@ -276,8 +384,11 @@ export default function ReferralWizard() {
                   onChange={(e) => {
                     setServiceId(e.target.value);
                     setListingId('');
+                    setConsent(false);
                     setPackageSelection('');
                     setStructured({});
+                    setPart(0);
+                    setAttempt(false);
                   }}
                   required
                 >
@@ -291,7 +402,9 @@ export default function ReferralWizard() {
 
               {selected && (
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-sm text-slate-600 space-y-1">
-                  <p className="font-semibold text-slate-800">{selected.category?.name || selected.catalogMeta?.categoryGroup}</p>
+                  <p className="font-semibold text-slate-800">
+                    {selected.category?.name || selected.catalogMeta?.categoryGroup}
+                  </p>
                   <p>{selected.description}</p>
                 </div>
               )}
@@ -316,24 +429,7 @@ export default function ReferralWizard() {
               )}
 
               {listingId && <p>Property referral · {listingTitle || listingId}</p>}
-              {formType === 'REAL_ESTATE' && (
-                <label className="block text-sm font-semibold text-slate-800">
-                  Property Reference (optional)
-                  <select
-                    className={inputCls}
-                    disabled={!!draft}
-                    value={listingId}
-                    onChange={(e) => { setListingId(e.target.value); }}
-                  >
-                    <option value="">General property enquiry</option>
-                    {listings.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+
               {!services.length && <p className="text-sm text-slate-500">No active services available.</p>}
             </div>
           )}
@@ -353,7 +449,7 @@ export default function ReferralWizard() {
                 />
               </label>
               <label className="block text-sm font-semibold text-slate-800">
-                Client phone
+                Client mobile / WhatsApp
                 <input
                   type="tel"
                   className={inputCls}
@@ -365,8 +461,9 @@ export default function ReferralWizard() {
                 />
               </label>
               <label className="block text-sm font-semibold text-slate-800">
-                Client email (optional)
+                Client email {formType === 'COMPANY_FORMATION' ? '' : '(optional)'}
                 <input
+                  required={formType === 'COMPANY_FORMATION'}
                   type="email"
                   className={inputCls}
                   value={form.email}
@@ -382,8 +479,9 @@ export default function ReferralWizard() {
                     onChange={(e) => setConsent(e.target.checked)}
                   />
                   <span>
-                    I confirm that I have obtained the referred client&apos;s informed permission to share their personal
-                    information with Prospera for the purpose of evaluating, contacting, and processing this referral.
+                    I confirm that I have obtained the referred client&apos;s informed permission to share
+                    their personal information with Prospera for the purpose of evaluating, contacting, and
+                    processing this referral.
                   </span>
                 </label>
               </div>
@@ -392,196 +490,190 @@ export default function ReferralWizard() {
 
           {/* STEP 2: TYPED CONDITIONAL SERVICE QUESTIONS */}
           {step === 2 && (
-            <div className="space-y-4">
-              {formType === 'REAL_ESTATE' && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Stage
-                    <select className={inputCls} value={String(structured.transactionStage || '')} onChange={(e) => setStruct('transactionStage', e.target.value)}>
-                      <option value="">Select stage</option>
-                      <option value="OFF_PLAN">Off-plan</option>
-                      <option value="READY">Ready</option>
-                      <option value="RESALE">Resale</option>
+            <div className="space-y-6">
+              <h2 className="text-xl font-semibold">
+                {part + 1} / {groups.length} · {groups[part][0]}
+              </h2>
+              {groups[part][1].map((f) => {
+                const [key, label, rule] = f,
+                  value = String(structured[key] ?? ''),
+                  issue = problem(f, value);
+                return (
+                  <fieldset key={key}>
+                    <legend className="text-sm font-semibold">{label}</legend>
+                    {Array.isArray(rule) ? (
+                      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {rule.map((option) => (
+                          <button
+                            type="button"
+                            key={option}
+                            aria-pressed={value === option}
+                            className={
+                              'rounded-xl border p-3 text-sm font-medium ' +
+                              (value === option
+                                ? 'bg-teal-50 border-teal-700 text-teal-900'
+                                : 'hover:border-teal-500')
+                            }
+                            onClick={() => {
+                              setStruct(key, option);
+                              if (key === 'chosen' && option === 'No') setListingId('');
+                            }}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <input
+                        aria-label={label}
+                        className={inputCls}
+                        type={key === 'start' ? 'date' : rule === undefined ? 'text' : 'number'}
+                        step="any"
+                        value={value}
+                        onChange={(e) => setStruct(key, e.target.value)}
+                      />
+                    )}
+                    {(attempt || value) && issue && (
+                      <p role="alert" className="text-sm text-red-700">
+                        {issue}
+                      </p>
+                    )}
+                  </fieldset>
+                );
+              })}
+              {formType === 'REAL_ESTATE' && structured.chosen === 'Yes' && (
+                <>
+                  <Button type="button" onClick={() => dialog.current?.showModal()}>
+                    {listingTitle || 'Choose published property'}
+                  </Button>
+                  <dialog
+                    ref={dialog}
+                    className="w-[min(92vw,34rem)] rounded-2xl p-5 backdrop:bg-slate-950/40"
+                    aria-label="Published properties"
+                  >
+                    <button type="button" className="float-right" onClick={() => dialog.current?.close()}>
+                      Close
+                    </button>
+                    <h2>Published properties</h2>
+                    <input
+                      className={inputCls}
+                      aria-label="Search by name or location"
+                      placeholder="Search name or location"
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                    <select
+                      className={inputCls}
+                      aria-label="Classification"
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="">All categories</option>
+                      {Array.from(new Set(listings.map((l) => l.classification))).map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
                     </select>
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Intention
-                    <select className={inputCls} value={String(structured.intent || '')} onChange={(e) => setStruct('intent', e.target.value)}>
-                      <option value="">Select intention</option>
-                      <option value="PURCHASE">Purchase</option>
-                      <option value="RENT">Rent</option>
-                      <option value="INVESTMENT">Investment</option>
-                    </select>
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Property type
-                    <input className={inputCls} placeholder="e.g. Apartment, Villa, Commercial" value={String(structured.propertyType || '')} onChange={(e) => setStruct('propertyType', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Preferred location
-                    <input className={inputCls} placeholder="e.g. Dubai Marina, Downtown" value={String(structured.location || '')} onChange={(e) => setStruct('location', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Budget (AED)
-                    <input type="number" min="1" className={inputCls} value={String(structured.budgetAed || '')} onChange={(e) => setStruct('budgetAed', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Financing requirement
-                    <select className={inputCls} value={String(structured.financingRequired || '')} onChange={(e) => setStruct('financingRequired', e.target.value)}>
-                      <option value="">Select financing</option>
-                      <option value="CASH">Cash buyer</option>
-                      <option value="MORTGAGE">Mortgage required</option>
-                      <option value="UNDECIDED">Undecided</option>
-                    </select>
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">
-                    Expected timeline
-                    <input className={inputCls} placeholder="e.g. Immediate / 1-3 months" value={String(structured.expectedTimeline || '')} onChange={(e) => setStruct('expectedTimeline', e.target.value)} />
-                  </label>
-                </div>
+                    {!matches.length && <p>No matching listings</p>}
+                    {matches.map((l) => (
+                      <button
+                        type="button"
+                        key={l.id}
+                        className="block w-full border-b py-4 text-left"
+                        onClick={() => {
+                          setListingId(l.id);
+                          dialog.current?.close();
+                        }}
+                      >
+                        {l.title} · {l.location}
+                      </button>
+                    ))}
+                  </dialog>
+                </>
               )}
-
-              {formType === 'GOLDEN_VISA' && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Eligibility route
-                    <input className={inputCls} placeholder="e.g. Property Investor, Entrepreneur, Talent" value={String(structured.eligibilityRoute || '')} onChange={(e) => setStruct('eligibilityRoute', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Investment / property category
-                    <input className={inputCls} placeholder="e.g. AED 2M+ Property, Deposit" value={String(structured.investmentCategory || '')} onChange={(e) => setStruct('investmentCategory', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Approximate income or investment (AED)
-                    <input type="number" min="1" className={inputCls} value={String(structured.approximateValueAed || '')} onChange={(e) => setStruct('approximateValueAed', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Current residency status
-                    <input className={inputCls} placeholder="e.g. UAE Resident, Non-resident" value={String(structured.currentResidencyStatus || '')} onChange={(e) => setStruct('currentResidencyStatus', e.target.value)} />
-                  </label>
-                </div>
-              )}
-
               {formType === 'MORTGAGE' && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Property value (AED)
-                    <input type="number" min="1" className={inputCls} value={String(structured.propertyValueAed || '')} onChange={(e) => setStruct('propertyValueAed', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Down payment (AED)
-                    <input type="number" min="0" className={inputCls} value={String(structured.downPaymentAed || '')} onChange={(e) => setStruct('downPaymentAed', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Estimated finance amount (AED)
-                    <input type="number" min="1" className={inputCls} value={String(structured.estimatedFinanceAmountAed || '')} onChange={(e) => setStruct('estimatedFinanceAmountAed', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Employment type
-                    <select className={inputCls} value={String(structured.employmentType || '')} onChange={(e) => setStruct('employmentType', e.target.value)}>
-                      <option value="">Select employment</option>
-                      <option value="SALARIED">Salaried</option>
-                      <option value="SELF_EMPLOYED">Self-employed</option>
-                      <option value="NON_RESIDENT">Non-resident</option>
-                      <option value="OTHER">Other</option>
-                    </select>
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">
-                    Monthly income band
-                    <input className={inputCls} placeholder="e.g. AED 25,000 - 40,000" value={String(structured.incomeBand || '')} onChange={(e) => setStruct('incomeBand', e.target.value)} />
-                  </label>
-                </div>
+                <aside className="rounded-xl bg-slate-900 text-white p-5 space-y-3" aria-live="polite">
+                  <strong>Indicative only · Subject to lender review</strong>
+                  <p className="text-sm">
+                    Monthly card liability AED {(Number(structured.cards || 0) * policy.card).toFixed(2)} ·{' '}
+                    {policy.card * 100}% of limits · DBR {policy.dbr * 100}% · LTV {policy.ltv * 100}%
+                  </p>
+                  {calc &&
+                    Object.entries(calc).map(([k, v], i) => (
+                      <div key={k} className="flex flex-wrap justify-between gap-2 text-sm">
+                        <span>
+                          {
+                            [
+                              'Card liability',
+                              'Estimated loan',
+                              'Monthly EMI',
+                              'Interest payable',
+                              'LTV',
+                              'DBR',
+                              'Income-based loan capacity',
+                              'Down-payment price ceiling',
+                              'Combined purchase capacity',
+                            ][i]
+                          }
+                        </span>
+                        <b>
+                          {['ltv', 'dbr'].includes(k)
+                            ? v.toFixed(2) + '%'
+                            : 'AED ' + v.toLocaleString('en', { maximumFractionDigits: 2 })}
+                        </b>
+                      </div>
+                    ))}
+                </aside>
               )}
-
-              {formType === 'COMPANY_FORMATION' && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Structure type
-                    <select className={inputCls} value={String(structured.structureType || '')} onChange={(e) => setStruct('structureType', e.target.value)}>
-                      <option value="">Select structure</option>
-                      <option value="FREE_ZONE">Free Zone</option>
-                      <option value="MAINLAND">Mainland</option>
-                      <option value="OFFSHORE_APPROVED">Offshore (if approved)</option>
-                    </select>
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Preferred free zone / jurisdiction
-                    <input className={inputCls} placeholder="e.g. DMCC, IFZA, ADGM, DED" value={String(structured.preferredFreeZone || '')} onChange={(e) => setStruct('preferredFreeZone', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Business activity
-                    <input className={inputCls} placeholder="e.g. Management Consultancy, Trading" value={String(structured.businessActivity || '')} onChange={(e) => setStruct('businessActivity', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Number of shareholders
-                    <input type="number" min="1" max="50" className={inputCls} value={String(structured.shareholdersCount || '')} onChange={(e) => setStruct('shareholdersCount', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Visa requirement
-                    <input type="number" min="0" max="500" className={inputCls} value={String(structured.visaRequirementCount ?? '')} onChange={(e) => setStruct('visaRequirementCount', e.target.value !== '' ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Office / facility requirement
-                    <input className={inputCls} placeholder="e.g. Flexi-desk, Private office" value={String(structured.facilityRequirement || '')} onChange={(e) => setStruct('facilityRequirement', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Estimated setup budget (AED)
-                    <input type="number" min="1" className={inputCls} value={String(structured.estimatedSetupBudgetAed || '')} onChange={(e) => setStruct('estimatedSetupBudgetAed', e.target.value ? Number(e.target.value) : '')} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Desired start date
-                    <input type="date" className={inputCls} value={String(structured.desiredStartDate || '')} onChange={(e) => setStruct('desiredStartDate', e.target.value)} />
-                  </label>
-                </div>
-              )}
-
-              {formType === 'CORPORATE_ADVISORY' && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Advisory category
-                    <input className={inputCls} placeholder="e.g. Corporate Banking, Licensing, Restructuring" value={String(structured.advisoryCategory || '')} onChange={(e) => setStruct('advisoryCategory', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800">
-                    Jurisdiction
-                    <input className={inputCls} placeholder="e.g. UAE Mainland, DIFC, ADGM" value={String(structured.jurisdiction || '')} onChange={(e) => setStruct('jurisdiction', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">
-                    Business requirement
-                    <textarea rows={2} className={inputCls} value={String(structured.businessRequirement || '')} onChange={(e) => setStruct('businessRequirement', e.target.value)} />
-                  </label>
-                  <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">
-                    Client objective
-                    <textarea rows={2} className={inputCls} value={String(structured.clientObjective || '')} onChange={(e) => setStruct('clientObjective', e.target.value)} />
-                  </label>
-                </div>
-              )}
-
-              <label className="block text-sm font-semibold text-slate-800">
-                Additional requirements / narrative notes (optional)
-                <textarea
-                  className={inputCls}
-                  rows={3}
-                  maxLength={1200}
-                  value={form.additionalNotes}
-                  onChange={(e) => setField('additionalNotes', e.target.value)}
-                />
-              </label>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 flex items-start gap-2.5">
-                <FileText size={16} className="text-slate-500 mt-0.5 flex-shrink-0" />
-                <span>
-                  Supporting documents are handled exclusively through Prospera&apos;s protected private document vault and
-                  are never transmitted to external CRM endpoints without explicit compliance authorization.
-                </span>
-              </div>
             </div>
           )}
 
           {/* STEP 3: OPPORTUNITY DETAILS */}
           {step === 3 && (
             <div className="space-y-4">
+              <h2 className="font-semibold">Policy review</h2>
+              {!docs.length && <p role="alert">Policy records unavailable. Save a draft and retry later.</p>}
+              {docs.map((d) => (
+                <details id={d.documentKey} key={d.documentKey} className="rounded-xl border p-4">
+                  <summary>
+                    <a
+                      className="underline"
+                      href={'#' + d.documentKey}
+                      onClick={(e) => e.currentTarget.closest('details')?.setAttribute('open', '')}
+                    >
+                      {d.title}
+                    </a>{' '}
+                    · {d.version}
+                  </summary>
+                  <p>{d.summary}</p>
+                  {approved(d) ? (
+                    d.accepted ? (
+                      <p>Accepted {d.acceptedAt}</p>
+                    ) : (
+                      <label>
+                        <input
+                          type="checkbox"
+                          onChange={async (e) => {
+                            e.target.disabled = true;
+                            try {
+                              await ApiClient.request('/legal/accept', {
+                                method: 'POST',
+                                body: JSON.stringify({ documentKey: d.documentKey, version: d.version }),
+                              });
+                              setDocs((old) => old.map((x) => (x === d ? { ...x, accepted: true } : x)));
+                            } catch {
+                              setError('Could not record acceptance. Reload to retry.');
+                            }
+                          }}
+                        />{' '}
+                        I accept this version
+                      </label>
+                    )
+                  ) : (
+                    <p>Pending legal review · Draft only</p>
+                  )}
+                </details>
+              ))}
               <label className="block text-sm font-semibold text-slate-800">
-                Estimated deal value (AED) {formType === 'CORPORATE_ADVISORY' && '· optional, pending quotation'}
+                Estimated deal value (AED){' '}
+                {formType === 'CORPORATE_ADVISORY' && '· optional, pending quotation'}
                 <input
                   className={inputCls}
                   type="number"
@@ -615,26 +707,39 @@ export default function ReferralWizard() {
                 <p className="text-slate-800 font-medium">
                   {form.name} · {form.phone} {form.email && `· ${form.email}`}
                 </p>
-                <p className="text-slate-800 font-semibold">Estimated value: {form.value ? 'AED '+Number(form.value).toLocaleString() : 'Pending quotation'}</p>
+                <p className="text-slate-800 font-semibold">
+                  Estimated value:{' '}
+                  {form.value ? 'AED ' + Number(form.value).toLocaleString() : 'Pending quotation'}
+                </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 p-4 space-y-1">
-                <p className="font-semibold text-slate-800">Structured Summary</p>
+                <p className="font-semibold text-slate-800">Service requirements</p>
+                {listingTitle && <p>{listingTitle}</p>}
                 {Object.entries(buildStructuredPayload())
-                  .filter(([k]) => k !== 'formType')
+                  .filter(([k]) => !['formType', 'version', 'crmConsentNotice'].includes(k))
                   .map(([k, v]) => (
                     <p key={k} className="text-slate-600">
-                      <span className="font-medium text-slate-700">{k}:</span> {String(v)}
+                      <span className="font-medium text-slate-700">
+                        {groups.flatMap((g) => g[1]).find((f) => f[0] === k)?.[1] || k}:
+                      </span>{' '}
+                      {String(v)}
                     </p>
                   ))}
-                {form.additionalNotes && <p className="text-slate-600 whitespace-pre-line mt-2">{form.additionalNotes}</p>}
+                {form.additionalNotes && (
+                  <p className="text-slate-600 whitespace-pre-line mt-2">{form.additionalNotes}</p>
+                )}
               </div>
-
+              {!ready && (
+                <p>Submission requires four approved and accepted policies. You can save a draft.</p>
+              )}
               <p className="flex items-center gap-2 text-slate-700">
                 <ShieldCheck size={16} className={consent ? 'text-emerald-600' : 'text-amber-600'} />
                 <span>
                   Submitter consent declaration:{' '}
-                  <strong>{consent ? 'Confirmed' : 'Return to Client & consent to confirm before submission'}</strong>
+                  <strong>
+                    {consent ? 'Confirmed' : 'Return to Client & consent to confirm before submission'}
+                  </strong>
                 </span>
               </p>
 
@@ -648,16 +753,21 @@ export default function ReferralWizard() {
 
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5">
             {step > 0 && (
-              <Button variant="outline" type="button" disabled={busy} onClick={() => setStep(step - 1)}>
+              <Button
+                variant="outline"
+                type="button"
+                disabled={busy}
+                onClick={() => (step === 2 && part > 0 ? setPart(part - 1) : setStep(step - 1))}
+              >
                 Back
               </Button>
             )}
-            {step >= 3 && (
+            {step >= 1 && (
               <Button type="button" variant="outline" disabled={busy} onClick={() => save(true)}>
                 Save draft
               </Button>
             )}
-            <Button className="ml-auto" disabled={busy || !selected || (step === 4 && !consent)}>
+            <Button className="ml-auto" disabled={busy || !selected || (step === 4 && (!ready || !consent))}>
               {busy ? 'Saving…' : step === 4 ? 'Submit referral' : 'Continue'}
             </Button>
           </div>
@@ -675,9 +785,7 @@ export default function ReferralWizard() {
             </h2>
           </div>
           <p className="text-lg font-bold text-blue-700">{confirmed.referenceNo}</p>
-          <p className="text-sm text-slate-700">
-            {confirmed.service?.name}
-          </p>
+          <p className="text-sm text-slate-700">{confirmed.service?.name}</p>
           <p className="text-sm text-slate-600">
             {workflowLabel(confirmed)} · Next owner:{' '}
             {confirmed.agencyReviewStage === 'PENDING_AGENCY_APPROVAL'

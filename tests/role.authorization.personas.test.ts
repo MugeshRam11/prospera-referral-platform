@@ -1,3 +1,7 @@
+// Legacy workflow fixtures predate v2. Exercise routing in isolation from
+// the Prisma intake gate, covered separately in intake-gate.test.ts.
+import { vi } from 'vitest'
+vi.mock('../src/modules/referrals/intake',()=>({intake:async()=>undefined}))
 // ============================================================================
 // COMPREHENSIVE ROLE-BASED AUTHORIZATION & PERSONA ISOLATION TEST SUITE
 //
