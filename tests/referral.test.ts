@@ -1,3 +1,7 @@
+// Legacy workflow fixtures predate v2. Exercise routing in isolation from
+// the Prisma intake gate, covered separately in intake-gate.test.ts.
+import { vi } from 'vitest'
+vi.mock('../src/modules/referrals/intake',()=>({intake:async()=>undefined}))
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import crypto from 'crypto';
